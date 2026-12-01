@@ -1,6 +1,6 @@
 # RemMai Design Language（RMDL）
 
-> **v0.4 · 私有设计系统主仓库起步包** | 统一 Codex / OpenCode / Claude Code 的工程约束、UI 组件和页面体验。
+> **v0.4 · 私有设计系统主仓库起步包** | 统一 omp / OpenCode / Claude Code / Codex 的工程约束、UI 组件和页面体验。
 
 **定位**：本仓库是 RMDL 唯一规范源、组件源与版本治理中心。业务项目 A/B/C 是 **消费方**，必须使用独立锁定的版本和选择结果；不得把业务实现直接提交到这里。RMDL 是工程标准，不是一个新的前端 UI 框架。
 
@@ -9,7 +9,7 @@
 > **完整顺序目录**：见 [00 文档目录与阅读顺序](docs/00-文档目录与阅读顺序.md)。`docs/01` 至 `docs/16` 全部存在，下方仅是按实际任务筛选的入口，不代表中间缺章。
 
 1. **创建 GitHub 私有仓库并上传**：[09 GitHub 私有仓库初始化](docs/09-GitHub私有仓库初始化.md)
-2. **让三个 Agent 读取相同规则**：[06 跨 Agent 统一接入](docs/06-跨Agent统一接入.md)
+2. **让 omp / OpenCode 读取相同规则**：[06 跨 Agent 统一接入](docs/06-跨Agent统一接入.md)
 3. **初始化/重构时让你做选择**：[01 选型与审批协议](docs/01-选型与审批协议.md)、[12 决策与版本治理](docs/12-决策与版本治理.md)
 4. **后端权限与 SSO 标准**：[15 后端权限与 Authentik 双模标准](docs/15-后端权限与Authentik双模标准.md)
 5. **A 项目认可的表格如何让 B 项目复用**：[07 组件注册晋升](docs/07-组件注册晋升.md)、[08 私有包发布](docs/08-私有包发布与升级.md)
@@ -27,7 +27,7 @@
 | 03 | [多Agent与质量门禁](docs/03-多Agent与质量门禁.md) | 多 Agent 职责划分、门禁与验收责任 |
 | 04 | [重构落地计划](docs/04-重构落地计划.md) | 旧项目审计、分阶段重构和迁移 |
 | 05 | [可直接交给Codex的执行说明](docs/05-可直接交给Codex的执行说明.md) | 原有 Codex 执行指令（仍保留，通用任务可参考 14） |
-| 06 | [跨Agent统一接入](docs/06-跨Agent统一接入.md) | Codex / OpenCode / Claude Code 共同读取 RMDL 的接入方式 |
+| 06 | [跨Agent统一接入](docs/06-跨Agent统一接入.md) | omp / OpenCode / Claude Code / Codex 共同读取 RMDL 的接入方式 |
 | 07 | [组件注册晋升](docs/07-组件注册晋升.md) | 从业务项目提名、抽取、审批并登记公共组件 |
 | 08 | [私有包发布与升级](docs/08-私有包发布与升级.md) | 私有组件包构建、版本发布和跨项目升级 |
 | 09 | [GitHub私有仓库初始化](docs/09-GitHub私有仓库初始化.md) | 创建 GitHub 私有仓库、首次上传和访问管理 |
@@ -56,6 +56,8 @@ remdl doctor                 # 环境自检
 
 `init` 只在空目录（或仅有 `.git`）执行；检测到 `vendor/rmdl` 被本地修改时 `update` 会拒绝覆盖，确认放弃改动后加 `--force`。锁定的版本与 commit 记录在项目的 `rmdl.bootstrap.json`，与全局 CLI 版本解耦。
 
+Agent 入口默认 `--agent all`：根 `AGENTS.md` + `.omp/AGENTS.md`（omp）+ `opencode.json`（OpenCode）。只要其中一种时用 `--agent omp` 或 `--agent opencode`；`--agent skip` 只安装标准。
+
 仍然需要 Git submodule 模式时，给 `init` / `update` 加 `--git`。
 
 ### 发布（维护者）
@@ -70,7 +72,7 @@ git commit -am "chore: release 0.4.1"
 git tag v0.4.1 && git push origin main --tags
 ```
 
-仓库 Secrets 需要配置 `NPM_TOKEN`（npm Automation token）。私有仓库拿不到 npm provenance，因此流水线不使用 `--provenance`。
+仓库通过 npm Trusted Publishing（GitHub OIDC）发布，不需要长期 `NPM_TOKEN`；需要在 npm 侧把本仓库配置为可信发布者。流水线不再使用 `--provenance` 以外的 token 注入。
 
 ## 规范结构与优先级
 
@@ -132,13 +134,13 @@ git push -u origin main
 node 'D:\Tools\remmai-design-system\scripts\bootstrap.mjs'
 ```
 
-菜单提供 **初始化标准 / 更新标准 / 检查项目 / 更新并检查 / 退出**。选择操作后输入项目目录，Agent 规则可选 **OpenCode（默认）/ 跳过**，再选择标准分支/Tag/commit 和可选代理。默认值直接回车。独立启动器默认选择它所在的目录；已有业务仓库选择更新。初始化或更新成功后，菜单会询问是否立即检查，无需再手敲命令。
+菜单提供 **初始化标准 / 更新标准 / 检查项目 / 更新并检查 / 全局标准 / 启用或停用本项目 / 退出**。选择操作后输入项目目录，Agent 规则可选 **omp + OpenCode（默认）/ 仅 omp / 仅 OpenCode / 跳过**，再选择标准分支/Tag/commit 和可选代理。默认值直接回车。独立启动器默认选择它所在的目录；已有业务仓库选择更新。初始化或更新成功后，菜单会询问是否立即检查，无需再手敲命令。
 
-**初始化标准**要求目标为空目录（允许其中只有当前启动的 `rmdl.cmd`），或父目录已存在的新目录；会初始化业务 Git 仓库、把标准固定为 `vendor/rmdl` submodule，并写入来源记录 `rmdl.bootstrap.json`。当前启动器会保留并纳入暂存。选择 OpenCode 时安装根 `AGENTS.md` 和 `opencode.json`；选择跳过则不安装任何 Agent 入口。当前自动接入仅支持 OpenCode，其他 Agent 后续增加；既有兼容模板保留但不自动复制。
+**初始化标准**要求目标为空目录（允许其中只有当前启动的 `rmdl.cmd`），或父目录已存在的新目录；会初始化业务 Git 仓库、把标准固定为 `vendor/rmdl` submodule，并写入来源记录 `rmdl.bootstrap.json`。当前启动器会保留并纳入暂存。默认安装根 `AGENTS.md`、`.omp/AGENTS.md` 和 `opencode.json`；仅 omp / 仅 OpenCode / 跳过分别省略另一侧入口。omp 通过 `.omp/AGENTS.md` 自动导入规则与基线，OpenCode 通过 `opencode.json` 显式加载基线。
 
 首次下载工具会复用 Git 凭据与代理。Windows 没有显式 Git/环境代理时，启动器尝试读取已启用的系统 HTTP 代理；也可设置 `RMDL_PROXY` 或传入 `--proxy`。不会写入全局 Git 设置。当前功能分支尚未合并 main，独立启动器默认从 `chore/dotnet11-product-version-standards` 获取工具；可用 `RMDL_BOOTSTRAP_REF` 指定其他包含脚本的分支/Tag。
 
-成功后，在业务目录打开 OpenCode，输入：**“请按 RMDL 标准引导我完成新项目选型。”** 接入脚本只准备规范，不自动选择框架/数据库、不填写审批、不创建业务代码。也可手动运行 `node vendor/rmdl/scripts/rmdl.mjs init new --root .` 开始选型。
+成功后，在业务目录打开 omp 或 OpenCode，输入：**“请按 RMDL 标准引导我完成新项目选型。”** 接入脚本只准备规范，不自动选择框架/数据库、不填写审批、不创建业务代码。也可手动运行 `node vendor/rmdl/scripts/rmdl.mjs init new --root .` 开始选型。
 
 初始化生成的文件已暂存但未提交；核对后自行提交业务仓库。未配置技术选型与工程前，不应将业务门禁预期失败当成脚本安装失败。
 
@@ -152,7 +154,7 @@ node 'D:\Tools\remmai-design-system\scripts\bootstrap.mjs'
 
 再次打开同一脚本，选择 **更新标准** 并指向已有业务仓库。默认复用上次的引用：分支会取最新远端 commit；Tag/commit 保持固定，需要升级时显式输入新引用。无论选择哪种引用，业务仓库最终记录的都是精确 commit。`HEAD` 表示远端默认分支。
 
-更新会保留业务 `rmdl.project.json`、VERSION 与 CHANGELOG，检查标准子模块的本地修改，合并 OpenCode 的 instructions 并保留其他设置。自定义修改过的 AGENTS.md 或另一份 JSONC 配置需要人工合并；可选择「跳过」仅更新标准，现有 Agent 文件不会被删除。更新只生成可审查的工作区变更，不暂存、不提交、不推送。
+更新会保留业务 `rmdl.project.json`、VERSION 与 CHANGELOG，检查标准子模块的本地修改，合并 OpenCode 的 instructions 并保留其他设置，同时更新未被自定义修改的 `AGENTS.md` / `.omp/AGENTS.md`。自定义修改过的入口或另一份 JSONC 配置需要人工合并；可选择「跳过」仅更新标准，现有 Agent 文件不会被删除。更新只生成可审查的工作区变更，不暂存、不提交、不推送。
 
 完成后审查 `git diff`，运行 `node vendor/rmdl/scripts/rmdl.mjs check --root .` 和实际工程测试，按新标准迁移必要配置后再提交。详细参数、失败处理与回滚见 [10 业务项目接入](docs/10-业务项目接入.md#七标准管理脚本)。
 

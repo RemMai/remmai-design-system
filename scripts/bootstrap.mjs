@@ -10,11 +10,16 @@ import os from 'node:os';
 const defaultRepository = 'https://github.com/RemMai/remmai-design-system.git';
 // Used when the installer runs from a detached global copy; switch to main after the tooling is merged.
 const defaultBranch = 'chore/dotnet11-product-version-standards';
-const entryFiles = ['AGENTS.md', 'opencode.json'];
+const agentEntryFiles = {
+  omp: ['AGENTS.md', '.omp/AGENTS.md'],
+  opencode: ['AGENTS.md', 'opencode.json'],
+  all: ['AGENTS.md', '.omp/AGENTS.md', 'opencode.json'],
+};
+const agentLabels = {all: 'omp + OpenCode', omp: 'omp', opencode: 'OpenCode', skip: '跳过'};
 const baselineFiles = ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs'];
 
 function options(args) {
-  const result = {root: '.', repository: defaultRepository, agent: 'opencode'};
+  const result = {root: '.', repository: defaultRepository, agent: 'all'};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') { result.help = true; continue; }
@@ -24,7 +29,7 @@ function options(args) {
     result[arg.slice(2)] = value;
   }
   if (result.proxy && !/^https?:\/\//.test(result.proxy)) throw new Error('--proxy 使用 http:// 或 https:// URL');
-  if (!['opencode', 'skip'].includes(result.agent)) throw new Error('--agent 只能为 opencode 或 skip');
+  if (!['all', 'omp', 'opencode', 'skip'].includes(result.agent)) throw new Error('--agent 只能为 all、omp、opencode 或 skip');
   if (result.action && !['init', 'update', 'check', 'global', 'enable', 'disable'].includes(result.action)) throw new Error('--action 只能为 init、update、check、global、enable 或 disable');
   if (result.checks && !['standard', 'project'].includes(result.checks)) throw new Error('--checks 只能为 standard 或 project');
   return result;
@@ -80,9 +85,18 @@ function resolveCommit(source, ref, proxy) {
 function templates(source, commit, agent) {
   for (const file of baselineFiles) git(source, ['cat-file', '-e', `${commit}:${file}`]);
   if (agent === 'skip') return {};
-  const files = Object.fromEntries(entryFiles.map(file => [file, git(source, ['show', `${commit}:templates/project/${file}`]) + '\n']));
-  const config = JSON.parse(files['opencode.json']);
-  if (!config.instructions?.includes('vendor/rmdl/policy/session-baseline.md')) throw new Error('OpenCode 模板未绑定会话基线');
+  const entries = agentEntryFiles[agent];
+  if (!entries) throw new Error(`未知 Agent 组合：${agent}`);
+  const files = Object.fromEntries(entries.map(file => [file, git(source, ['show', `${commit}:templates/project/${file}`]) + '\n']));
+  if (files['.omp/AGENTS.md']) {
+    if (!files['.omp/AGENTS.md'].includes('../AGENTS.md') || !files['.omp/AGENTS.md'].includes('../vendor/rmdl/policy/session-baseline.md')) {
+      throw new Error('omp 模板必须导入 ../AGENTS.md 与 ../vendor/rmdl/policy/session-baseline.md');
+    }
+  }
+  if (files['opencode.json']) {
+    const config = JSON.parse(files['opencode.json']);
+    if (!config.instructions?.includes('vendor/rmdl/policy/session-baseline.md')) throw new Error('OpenCode 模板未绑定会话基线');
+  }
   return files;
 }
 
@@ -108,7 +122,10 @@ function bootstrap(config) {
     const commit = resolveCommit(source, ref, config.proxy);
     git(source, ['checkout', '--no-overwrite-ignore', '--detach', commit]);
     const files = templates(source, commit, config.agent);
-    for (const [file, contents] of Object.entries(files)) fs.writeFileSync(path.join(stage, file), contents, {flag: 'wx'});
+    for (const [file, contents] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(stage, file)), {recursive: true});
+      fs.writeFileSync(path.join(stage, file), contents, {flag: 'wx'});
+    }
     if (launcher) fs.copyFileSync(launcher, path.join(stage, path.basename(launcher)));
     fs.writeFileSync(path.join(stage, 'rmdl.bootstrap.json'), JSON.stringify({
       repository, requestedRef: ref, commit, agent: config.agent, state: 'awaiting-project-selection',
@@ -130,8 +147,11 @@ function bootstrap(config) {
     const link = git(root, ['ls-files', '--stage', '--', 'vendor/rmdl']);
     if (!link.startsWith(`160000 ${commit} `)) throw new Error('标准 submodule gitlink 与实际 commit 不一致');
     console.log(`\nRMDL 接入完成：${root}\n标准 commit：${commit}`);
-    console.log(`Agent 规则：${config.agent === 'opencode' ? 'OpenCode' : '跳过'}。文件已暂存，尚未创建提交或业务工程。`);
-    if (config.agent === 'opencode') console.log('\n在此目录打开 OpenCode，输入：请按 RMDL 标准引导我完成新项目选型。');
+    console.log(`Agent 规则：${agentLabels[config.agent]}。文件已暂存，尚未创建提交或业务工程。`);
+    if (config.agent !== 'skip') {
+      const host = config.agent === 'opencode' ? 'OpenCode' : config.agent === 'omp' ? 'omp' : 'omp 或 OpenCode';
+      console.log(`\n在此目录打开 ${host}，输入：请按 RMDL 标准引导我完成新项目选型。`);
+    }
     console.log('也可以手动运行：node vendor/rmdl/scripts/rmdl.mjs init new --root .');
   } catch (error) {
     for (const file of created.reverse()) fs.rmSync(file, {recursive: true, force: true});
@@ -149,29 +169,35 @@ function readOptional(file) {
   return fs.readFileSync(file);
 }
 
+function normalizeText(text) {
+  return text.replaceAll('\r\n', '\n').trim();
+}
+
 /** Update only managed entrypoints; custom OpenCode settings survive via an instructions merge. */
 function planRules(root, source, previous, next, agent) {
   const files = templates(source, next, agent);
   if (agent === 'skip') return files;
-  if (fs.existsSync(path.join(root, 'opencode.jsonc')) || fs.existsSync(path.join(root, '.opencode/opencode.json')) || fs.existsSync(path.join(root, '.opencode/opencode.jsonc'))) {
+  if (files['opencode.json'] && (fs.existsSync(path.join(root, 'opencode.jsonc')) || fs.existsSync(path.join(root, '.opencode/opencode.json')) || fs.existsSync(path.join(root, '.opencode/opencode.jsonc')))) {
     throw new Error('发现其他 OpenCode 配置入口；请先人工合并，或选择跳过 Agent 规则以仅更新标准。');
   }
-  for (const file of Object.keys(files)) {
+  for (const [file, contents] of Object.entries(files)) {
     const existing = readOptional(path.join(root, file));
     if (!existing) continue;
-    if (file === 'AGENTS.md') {
-      const oldTemplate = git(source, ['show', `${previous}:templates/project/${file}`]);
-      if (existing.toString('utf8').replaceAll('\r\n', '\n').trim() !== oldTemplate.replaceAll('\r\n', '\n').trim()) {
-        throw new Error('AGENTS.md 有自定义修改；未覆盖。请先人工合并，或选择跳过 Agent 规则以仅更新标准。');
-      }
-    } else {
+    if (file === 'opencode.json') {
       const config = JSON.parse(existing.toString('utf8'));
       if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('opencode.json 必须为 JSON 对象');
       if (config.instructions !== undefined && (!Array.isArray(config.instructions) || config.instructions.some(v => typeof v !== 'string'))) throw new Error('opencode.json instructions 必须为字符串数组');
-      const incoming = JSON.parse(files[file]);
+      const incoming = JSON.parse(contents);
       config.instructions = [...new Set([...(config.instructions ?? []), ...incoming.instructions])];
       config.$schema ??= incoming.$schema;
       files[file] = JSON.stringify(config, null, 2) + '\n';
+      continue;
+    }
+    let oldTemplate = null;
+    try { oldTemplate = git(source, ['show', `${previous}:templates/project/${file}`]); }
+    catch { /* New managed entrypoint in this standard: never overwrite an existing local copy. */ }
+    if (oldTemplate === null || normalizeText(existing.toString('utf8')) !== normalizeText(oldTemplate)) {
+      throw new Error(`${file} 有自定义修改；未覆盖。请先人工合并，或选择跳过 Agent 规则以仅更新标准。`);
     }
   }
   return files;
@@ -208,7 +234,10 @@ function update(config) {
   try {
     git(source, ['checkout', '--no-overwrite-ignore', '--detach', next]);
     switched = true;
-    for (const [file, contents] of Object.entries(files)) fs.writeFileSync(path.join(root, file), contents);
+    for (const [file, contents] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+      fs.writeFileSync(path.join(root, file), contents);
+    }
     if (git(source, ['rev-parse', 'HEAD']) !== next) throw new Error('更新后的 commit 校验失败');
   } catch (error) {
     for (const [file, contents] of Object.entries(backups)) {
@@ -219,7 +248,7 @@ function update(config) {
     throw error;
   }
   console.log(`\n标准${previous === next ? '已是所选版本' : '已更新'}：${previous} → ${next}`);
-  console.log(`Agent 规则：${config.agent === 'opencode' ? 'OpenCode（保留其他配置）' : '跳过（现有规则文件保留）'}。`);
+  console.log(`Agent 规则：${config.agent === 'skip' ? '跳过（现有规则文件保留）' : `${agentLabels[config.agent]}（保留其他配置）`}。`);
   console.log('业务选型与产品版本保持原值；变更尚未暂存或提交。');
   console.log('请审查 git diff；可在菜单中选择「检查项目」或「更新并检查」验证，无需手敲命令。');
   console.log('新增标准要求可能需要迁移项目配置；静态检查与真实工程测试通过后再提交。');
@@ -465,10 +494,12 @@ async function menu(config) {
       const root = (await ask(`项目目录 [${path.resolve(config.root)}]：`)) || config.root;
       let agent;
       while (!agent) {
-        const choice = await ask('Agent 规则：1. OpenCode（默认）  2. 跳过 [1]：');
-        if (!choice || choice === '1') agent = 'opencode';
-        else if (choice === '2') agent = 'skip';
-        else console.log('请输入 1 或 2。');
+        const choice = await ask('Agent 规则：1. omp + OpenCode（默认）  2. 仅 omp  3. 仅 OpenCode  4. 跳过 [1]：');
+        if (!choice || choice === '1') agent = 'all';
+        else if (choice === '2') agent = 'omp';
+        else if (choice === '3') agent = 'opencode';
+        else if (choice === '4') agent = 'skip';
+        else console.log('请输入 1–4。');
       }
       let suggested = config.ref ?? sourceRef(config.repository);
       if (action !== '1' && !config.ref) {
@@ -493,11 +524,11 @@ try {
   if (config.help) {
     console.log(`RMDL 标准管理（需要 Node.js 和 Git）
 启动菜单：node bootstrap.mjs
-直接执行：node bootstrap.mjs --action init|update|check|global|enable|disable [--checks standard|project] [--root path] [--agent opencode|skip] [--ref tag|branch|commit] [--proxy http://host:port] [--repository URL] [--standard path]
+直接执行：node bootstrap.mjs --action init|update|check|global|enable|disable [--checks standard|project] [--root path] [--agent all|omp|opencode|skip] [--ref tag|branch|commit] [--proxy http://host:port] [--repository URL] [--standard path]
 菜单提供：初始化标准 / 更新标准 / 检查项目 / 更新并检查 / 全局标准 / 启用或停用本项目。
 全局标准：本机只装一份，写入全局门禁；项目用 .rmdl 或 rmdl.project.json 标记启用，无需复制规则。
 检查会运行标准门禁，并按项目实际存在的 package.json 脚本与 .NET 解决方案执行工程检查；缺失项报告 NOT RUN。
-Agent 规则默认 OpenCode，可选择跳过。初始化目标必须为空目录（允许当前单文件 rmdl.cmd 启动器）。
+Agent 规则默认 omp + OpenCode，可选择仅 omp、仅 OpenCode 或跳过。初始化目标必须为空目录（允许当前单文件 rmdl.cmd 启动器）。
 默认仓库：${defaultRepository}
 从标准仓库运行时默认选择其分支（detached 时选择 ${defaultBranch}）；单独下载脚本默认远端 HEAD。
 更新默认保持原标准引用；固定 commit/Tag 不会自动追新，换版本时显式选择新引用。

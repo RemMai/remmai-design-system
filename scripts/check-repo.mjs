@@ -10,6 +10,7 @@ const required = [
   'registry/components.json', 'scripts/rmdl.mjs',
   'templates/project/AGENTS.md', 'templates/project/CLAUDE.md',
   'policy/session-baseline.md', 'opencode.json', 'templates/project/opencode.json',
+  '.omp/AGENTS.md', 'templates/project/.omp/AGENTS.md',
   'docs/16-产品版本与构建标识.md',
   'scripts/bootstrap.mjs', 'rmdl.cmd', 'tests/rmdl-bootstrap.test.mjs',
   'package.json', 'VERSION', 'bin/rem.mjs', 'scripts/npm-mode.mjs',
@@ -31,6 +32,13 @@ for (const [file, baseline] of [['opencode.json', 'policy/session-baseline.md'],
   try {
     const config = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
     if (!config.instructions?.includes(baseline)) problems.push(`${file}: missing baseline instructions`);
+  } catch (e) { problems.push(`${file}: ${e.message}`); }
+}
+for (const [file, baseline] of [['.omp/AGENTS.md', '../policy/session-baseline.md'], ['templates/project/.omp/AGENTS.md', '../vendor/rmdl/policy/session-baseline.md']]) {
+  try {
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    if (!text.includes('../AGENTS.md')) problems.push(`${file}: missing ../AGENTS.md import`);
+    if (!text.includes(baseline)) problems.push(`${file}: missing ${baseline} import`);
   } catch (e) { problems.push(`${file}: ${e.message}`); }
 }
 let registry;

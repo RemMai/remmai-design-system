@@ -26,7 +26,7 @@ function fixture() {
   fs.mkdirSync(source);
   fs.mkdirSync(destination);
   for (const file of ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs', 'scripts/bootstrap.mjs', 'rmdl.cmd',
-    'templates/project/AGENTS.md', 'templates/project/CLAUDE.md', 'templates/project/opencode.json']) {
+    'templates/project/AGENTS.md', 'templates/project/CLAUDE.md', 'templates/project/opencode.json', 'templates/project/.omp/AGENTS.md']) {
     fs.mkdirSync(path.dirname(path.join(source, file)), {recursive: true});
     fs.copyFileSync(path.join(repo, file), path.join(source, file));
   }
@@ -50,7 +50,7 @@ test('empty directory gains pinned submodule and working agent entrypoints', () 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), commit);
   assert.match(git(destination, 'ls-files', '--stage', 'vendor/rmdl'), new RegExp(`^160000 ${commit} `));
-  for (const file of ['AGENTS.md', 'opencode.json']) {
+  for (const file of ['AGENTS.md', '.omp/AGENTS.md', 'opencode.json']) {
     assert.equal(fs.readFileSync(path.join(destination, file), 'utf8').trim(), fs.readFileSync(path.join(source, 'templates/project', file), 'utf8').replaceAll('\r\n', '\n').trim());
   }
   assert.equal(fs.existsSync(path.join(destination, 'CLAUDE.md')), false);
@@ -122,8 +122,28 @@ test('skip installs the standard without any agent entrypoint', () => {
   const {source, destination} = fixture();
   const result = run(source, destination, '--agent', 'skip');
   assert.equal(result.status, 0, result.stderr);
-  for (const file of ['AGENTS.md', 'CLAUDE.md', 'opencode.json']) assert.equal(fs.existsSync(path.join(destination, file)), false);
+  for (const file of ['AGENTS.md', '.omp/AGENTS.md', 'CLAUDE.md', 'opencode.json']) assert.equal(fs.existsSync(path.join(destination, file)), false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(destination, 'rmdl.bootstrap.json'))).agent, 'skip');
+});
+
+test('omp-only install writes AGENTS.md and the native .omp entrypoint without OpenCode config', () => {
+  const {source, destination} = fixture();
+  const result = run(source, destination, '--agent', 'omp');
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.existsSync(path.join(destination, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(destination, '.omp/AGENTS.md')));
+  assert.equal(fs.existsSync(path.join(destination, 'opencode.json')), false);
+  assert.equal(fs.existsSync(path.join(destination, 'CLAUDE.md')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(destination, 'rmdl.bootstrap.json'))).agent, 'omp');
+});
+
+test('OpenCode-only install keeps the .omp entrypoint out', () => {
+  const {source, destination} = fixture();
+  const result = run(source, destination, '--agent', 'opencode');
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.existsSync(path.join(destination, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(destination, 'opencode.json')));
+  assert.equal(fs.existsSync(path.join(destination, '.omp/AGENTS.md')), false);
 });
 
 function advance(source) {
@@ -174,6 +194,19 @@ test('custom agent rules block automatic replacement; skip still allows a standa
   assert.equal(fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8'), custom);
 });
 
+test('custom .omp entrypoint also blocks automatic replacement', () => {
+  const {source, destination, commit} = fixture();
+  assert.equal(run(source, destination, '--agent', 'omp').status, 0);
+  const custom = 'my custom omp rules\n';
+  fs.writeFileSync(path.join(destination, '.omp/AGENTS.md'), custom);
+  advance(source);
+  const rejected = run(source, destination, '--action', 'update', '--agent', 'omp');
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /\.omp\/AGENTS\.md 有自定义修改/);
+  assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), commit);
+  assert.equal(fs.readFileSync(path.join(destination, '.omp/AGENTS.md'), 'utf8'), custom);
+});
+
 test('dirty submodule and missing update revisions keep the pinned checkout intact', () => {
   const {source, destination, commit} = fixture();
   assert.equal(run(source, destination).status, 0);
@@ -190,13 +223,14 @@ test('dirty submodule and missing update revisions keep the pinned checkout inta
   assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), commit);
 });
 
-test('OpenCode can be installed during update after initial skip', () => {
+test('agent entrypoints can be installed during update after initial skip', () => {
   const {source, destination} = fixture();
   assert.equal(run(source, destination, '--agent', 'skip').status, 0);
   const result = run(source, destination, '--action', 'update');
   assert.equal(result.status, 0, result.stderr);
   assert.ok(fs.existsSync(path.join(destination, 'opencode.json')));
   assert.ok(fs.existsSync(path.join(destination, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(destination, '.omp/AGENTS.md')));
   assert.equal(fs.existsSync(path.join(destination, 'CLAUDE.md')), false);
 });
 
@@ -246,7 +280,7 @@ test('invalid agent values never initialize a directory', () => {
   const {source, destination} = fixture();
   const result = run(source, destination, '--agent', 'claude');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /只能为 opencode 或 skip/);
+  assert.match(result.stderr, /只能为 all、omp、opencode 或 skip/);
   assert.deepEqual(fs.readdirSync(destination), []);
 });
 
@@ -409,7 +443,7 @@ test('menu exposes the global standard and project toggle', () => {
   assert.match(result.stdout, /已停用 RMDL/);
 });
 
-test('interactive startup presents init/update and defaults to OpenCode', () => {
+test('interactive startup presents init/update and defaults to omp plus OpenCode', () => {
   const {source, destination} = fixture();
   const result = spawnSync(process.execPath, [script, '--root', destination, '--repository', source], {
     encoding: 'utf8', input: '1\n\n\n\n\n\n0\n', env: {...process.env, GIT_ALLOW_PROTOCOL:'file'},
@@ -418,6 +452,7 @@ test('interactive startup presents init/update and defaults to OpenCode', () => 
   assert.match(result.stdout, /1\. 初始化标准/);
   assert.match(result.stdout, /2\. 更新标准/);
   assert.ok(fs.existsSync(path.join(destination, 'opencode.json')));
+  assert.ok(fs.existsSync(path.join(destination, '.omp/AGENTS.md')));
 });
 
 test('interactive startup supports skip and cancellation without filesystem writes', () => {
@@ -426,7 +461,7 @@ test('interactive startup supports skip and cancellation without filesystem writ
   assert.equal(cancelled.status, 0, cancelled.stderr);
   assert.deepEqual(fs.readdirSync(destination), []);
   const skipped = spawnSync(process.execPath, [script, '--root', destination, '--repository', source], {
-    encoding:'utf8', input:'1\n\n2\n\n\n\n0\n', env:{...process.env, GIT_ALLOW_PROTOCOL:'file'},
+    encoding:'utf8', input:'1\n\n4\n\n\n\n0\n', env:{...process.env, GIT_ALLOW_PROTOCOL:'file'},
   });
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.equal(fs.existsSync(path.join(destination, 'AGENTS.md')), false);

@@ -16,7 +16,16 @@ import { spawnSync } from 'node:child_process';
 
 export const RECORD_FILE = 'rmdl.bootstrap.json';
 const STANDARD_META = '.rmdl-standard.json';
-const ENTRY_FILES = ['AGENTS.md', 'opencode.json'];
+const ENTRY_FILES = {
+  omp: ['AGENTS.md', '.omp/AGENTS.md'],
+  opencode: ['AGENTS.md', 'opencode.json'],
+  all: ['AGENTS.md', '.omp/AGENTS.md', 'opencode.json'],
+};
+const DEFAULT_AGENT = 'all';
+
+function entryFilesFor(agent) {
+  return ENTRY_FILES[agent] ?? ENTRY_FILES[DEFAULT_AGENT];
+}
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'artifacts',
@@ -139,14 +148,19 @@ function copyStandard(source, destination) {
 function entryContents(standardDir, agent) {
   if (agent === 'skip') return {};
   const files = {};
-  for (const file of ENTRY_FILES) {
+  for (const file of entryFilesFor(agent)) {
     const source = path.join(standardDir, 'templates/project', file);
     if (!fs.existsSync(source)) throw new Error(`标准快照缺少模板：templates/project/${file}`);
     files[file] = fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n').replace(/\n?$/, '\n');
   }
-  const config = JSON.parse(files['opencode.json']);
-  if (!config.instructions?.includes('vendor/rmdl/policy/session-baseline.md')) {
-    throw new Error('OpenCode 模板未绑定 vendor/rmdl/policy/session-baseline.md');
+  if (files['.omp/AGENTS.md'] && (!files['.omp/AGENTS.md'].includes('../AGENTS.md') || !files['.omp/AGENTS.md'].includes('../vendor/rmdl/policy/session-baseline.md'))) {
+    throw new Error('omp 模板必须导入 ../AGENTS.md 与 ../vendor/rmdl/policy/session-baseline.md');
+  }
+  if (files['opencode.json']) {
+    const config = JSON.parse(files['opencode.json']);
+    if (!config.instructions?.includes('vendor/rmdl/policy/session-baseline.md')) {
+      throw new Error('OpenCode 模板未绑定 vendor/rmdl/policy/session-baseline.md');
+    }
   }
   return files;
 }
@@ -164,7 +178,7 @@ function git(root, args) {
  * 把标准快照装进项目：vendor/rmdl + Agent 入口 + 锁定记录。
  * 全部内容先在临时目录就绪，再原子搬入目标目录。
  */
-export function initFromStandard({ root, standardDir, meta, packageName, agent = 'opencode' }) {
+export function initFromStandard({ root, standardDir, meta, packageName, agent = DEFAULT_AGENT }) {
   if (!standardDir) throw new Error('未找到包内标准快照，无法离线安装');
   const target = path.resolve(root);
   const parent = path.dirname(target);
@@ -178,7 +192,10 @@ export function initFromStandard({ root, standardDir, meta, packageName, agent =
     copyStandard(standardDir, vendor);
 
     const entries = entryContents(standardDir, agent);
-    for (const [file, contents] of Object.entries(entries)) fs.writeFileSync(path.join(stage, file), contents);
+    for (const [file, contents] of Object.entries(entries)) {
+      fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true });
+      fs.writeFileSync(path.join(stage, file), contents);
+    }
 
     const record = {
       source: 'npm',
@@ -284,20 +301,25 @@ function assertUnmodified(root, record) {
   return { ...diff, extra };
 }
 
+function normalizeText(text) {
+  return text.replace(/\r\n/g, '\n').trim();
+}
+
 function mergeEntries({ root, standardDir, newStandardDir, agent }) {
   if (agent === 'skip') return {};
   const files = entryContents(newStandardDir, agent);
-  const previousTemplate = fs.readFileSync(path.join(standardDir, 'templates/project/AGENTS.md'), 'utf8')
-    .replace(/\r\n/g, '\n').trim();
-  const currentAgents = path.join(root, 'AGENTS.md');
-  if (fs.existsSync(currentAgents)) {
-    const existing = fs.readFileSync(currentAgents, 'utf8').replace(/\r\n/g, '\n').trim();
-    if (existing !== previousTemplate) {
-      throw new Error('AGENTS.md 已被本地修改，未覆盖。请先人工合并，或把该文件还原后重试。');
+  for (const file of Object.keys(files)) {
+    if (file === 'opencode.json') continue;
+    const current = path.join(root, file);
+    if (!fs.existsSync(current)) continue;
+    const previousFile = path.join(standardDir, 'templates/project', file);
+    const previous = fs.existsSync(previousFile) ? normalizeText(fs.readFileSync(previousFile, 'utf8')) : null;
+    if (previous === null || normalizeText(fs.readFileSync(current, 'utf8')) !== previous) {
+      throw new Error(`${file} 已被本地修改，未覆盖。请先人工合并，或把该文件还原后重试。`);
     }
   }
   const currentConfig = path.join(root, 'opencode.json');
-  if (fs.existsSync(currentConfig)) {
+  if (files['opencode.json'] && fs.existsSync(currentConfig)) {
     let config;
     try { config = JSON.parse(fs.readFileSync(currentConfig, 'utf8')); }
     catch { throw new Error('opencode.json 不是有效 JSON，无法安全合并 Agent 入口'); }
@@ -316,7 +338,7 @@ function mergeEntries({ root, standardDir, newStandardDir, agent }) {
  * 用另一份标准快照替换 vendor/rmdl，并刷新入口与锁定记录。
  * 失败时回滚到替换前的状态。
  */
-export async function updateFromStandard({ root, standardDir, meta, packageName, toVersion, force = false, agent = 'opencode' }) {
+export async function updateFromStandard({ root, standardDir, meta, packageName, toVersion, force = false, agent = DEFAULT_AGENT }) {
   const target = path.resolve(root);
   const record = readRecord(target);
   if (!record) throw new Error(`未找到 ${RECORD_FILE}，当前目录不是 RMDL 项目（先执行 init）`);
@@ -348,7 +370,10 @@ export async function updateFromStandard({ root, standardDir, meta, packageName,
     fs.renameSync(vendor, retired);
     try {
       fs.renameSync(nextVendor, vendor);
-      for (const [file, contents] of Object.entries(entries)) fs.writeFileSync(path.join(target, file), contents);
+      for (const [file, contents] of Object.entries(entries)) {
+        fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
+        fs.writeFileSync(path.join(target, file), contents);
+      }
     } catch (error) {
       fs.rmSync(vendor, { recursive: true, force: true });
       fs.renameSync(retired, vendor);

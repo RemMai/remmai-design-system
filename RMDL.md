@@ -12,7 +12,7 @@
 - 本仓库是 RMDL 规范与公共组件**主仓库**，无需也不应伪造业务项目 `rmdl.project.json`。主仓库验证使用 `node scripts/check-repo.mjs`；下文 `scripts/rmdl.mjs check` 的交付要求指**业务项目**。
 - 各业务项目单独选择并锁定技术栈、依赖固定版本的 RMDL UI/Tokens，并以 Git commit/Tag 固定规范版本。公用组件仅在 `registry/components.json` 标记 `approved`、由所有者审查且真正发布后才能被当成正式标准。
 - 从 A 项目晋升通用表格到 B 项目使用，必须遵守 `docs/07-组件注册晋升.md`、`docs/08-私有包发布与升级.md`；候选源码不能被当成已发布包。
-- Codex、OpenCode、Claude Code 统一使用 `AGENTS.md`，Claude Code 使用轻量 `CLAUDE.md` 导入；所有子 Agent 必须由根 Agent 显式传递准入规则与写权限边界。
+- omp、Codex、OpenCode、Claude Code 统一使用 `AGENTS.md`；omp 另用 `.omp/AGENTS.md` 原生入口导入规则与基线，Claude Code 使用轻量 `CLAUDE.md` 导入；所有子 Agent 必须由根 Agent 显式传递准入规则与写权限边界。
 - 文档治理 v0.4 不代表现有 v0.3 UI 源码和校验器已升级为可在 GitHub Packages 直接发布/安装的 v0.4 实现。交付需按真实代码与测试结果判定。
 
 ---

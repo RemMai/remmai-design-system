@@ -39,6 +39,7 @@ test('init vendors the bundled standard and pins an npm lock record', () => {
     assert.ok(fs.existsSync(path.join(root, 'vendor/rmdl', file)), `missing vendor/rmdl/${file}`);
   }
   assert.equal(fs.existsSync(path.join(root, 'AGENTS.md')), false);
+  assert.equal(fs.existsSync(path.join(root, '.omp/AGENTS.md')), false);
   assert.equal(fs.existsSync(path.join(root, 'opencode.json')), false);
 
   const record = JSON.parse(fs.readFileSync(path.join(root, 'rmdl.bootstrap.json'), 'utf8'));
@@ -52,14 +53,26 @@ test('init vendors the bundled standard and pins an npm lock record', () => {
   assert.equal(spawnSync('git', ['-C', root, 'rev-parse', '--verify', 'HEAD']).status, 128);
 });
 
-test('init writes agent entrypoints when OpenCode is selected', () => {
+test('init writes agent entrypoints when omp and OpenCode are selected', () => {
   const root = project('agent');
   const result = run(root, 'init');
   assert.equal(result.status, 0, result.output);
   const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   assert.match(agents, /vendor\/rmdl\/policy\/session-baseline\.md/);
+  const omp = fs.readFileSync(path.join(root, '.omp/AGENTS.md'), 'utf8');
+  assert.match(omp, /@\.\.\/AGENTS\.md/);
+  assert.match(omp, /@\.\.\/vendor\/rmdl\/policy\/session-baseline\.md/);
   const config = JSON.parse(fs.readFileSync(path.join(root, 'opencode.json'), 'utf8'));
   assert.ok(config.instructions.includes('vendor/rmdl/policy/session-baseline.md'));
+});
+
+test('init supports omp-only entrypoints', () => {
+  const root = project('omp');
+  const result = run(root, 'init', '--agent', 'omp');
+  assert.equal(result.status, 0, result.output);
+  assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(root, '.omp/AGENTS.md')));
+  assert.equal(fs.existsSync(path.join(root, 'opencode.json')), false);
 });
 
 test('init refuses a directory that already has content', () => {

@@ -1,4 +1,4 @@
-# 14 — 可直接复制给 Codex / OpenCode / Claude Code 的任务指令
+# 14 — 可直接复制给 omp / OpenCode / Codex / Claude Code 的任务指令
 
 以下模板可直接复制给根 Agent。它们是**任务声明**，不替代真实项目的 AGENTS、技术锁、CI。
 

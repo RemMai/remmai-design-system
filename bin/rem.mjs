@@ -65,8 +65,8 @@ function runBootstrap(script, args, cwd) {
 }
 
 function agentOf(flags) {
-  const agent = flags.get('--agent') ?? 'opencode';
-  if (!['opencode', 'skip'].includes(agent)) fail('--agent 只能是 opencode 或 skip');
+  const agent = flags.get('--agent') ?? 'all';
+  if (!['all', 'omp', 'opencode', 'skip'].includes(agent)) fail('--agent 只能是 all、omp、opencode 或 skip');
   return agent;
 }
 
@@ -78,7 +78,8 @@ function resolveRoot(positional, flags) {
 const HELP = `RMDL 标准脚手架 · ${packageJson.name}@${packageJson.version}
 
   remdl init [项目目录]          把包内标准装进项目（vendor/rmdl + Agent 入口）
-      --agent opencode|skip      是否写入 OpenCode / AGENTS 入口，默认 opencode
+      --agent all|omp|opencode|skip
+                                 入口组合，默认 all（AGENTS.md + .omp/AGENTS.md + opencode.json）
       --git                      改用 Git submodule 模式（需要 Git 权限）
 
   remdl update [项目目录]        更新到项目锁定版本，或 --to 指定版本
@@ -172,7 +173,10 @@ async function main() {
       console.log(`\nRMDL 标准已安装：${root}`);
       console.log(`标准来源：npm ${record.version}`);
       console.log(`锁定记录：${path.join(root, 'rmdl.bootstrap.json')}`);
-      if (agent === 'opencode') console.log('\n下一步：用 OpenCode 打开该目录，让它按 RMDL 标准审计并锁定本项目选型。');
+      if (agent !== 'skip') {
+        const host = agent === 'opencode' ? 'OpenCode' : agent === 'omp' ? 'omp' : 'omp 或 OpenCode';
+        console.log(`\n下一步：用 ${host} 打开该目录，让它按 RMDL 标准审计并锁定本项目选型。`);
+      }
       console.log('手动初始化项目选型：node vendor/rmdl/scripts/rmdl.mjs init new --root .');
       console.log('校验安装：remdl check .');
       break;
