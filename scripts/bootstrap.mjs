@@ -8,8 +8,7 @@ import readline from 'node:readline';
 import os from 'node:os';
 
 const defaultRepository = 'https://github.com/RemMai/remmai-design-system.git';
-// Used when the installer runs from a detached global copy; switch to main after the tooling is merged.
-const defaultBranch = 'chore/dotnet11-product-version-standards';
+const defaultBranch = 'main';
 const agentEntryFiles = {
   omp: ['AGENTS.md', '.omp/AGENTS.md'],
   opencode: ['AGENTS.md', 'opencode.json'],

@@ -138,7 +138,7 @@ node 'D:\Tools\remmai-design-system\scripts\bootstrap.mjs'
 
 **初始化标准**要求目标为空目录（允许其中只有当前启动的 `rmdl.cmd`），或父目录已存在的新目录；会初始化业务 Git 仓库、把标准固定为 `vendor/rmdl` submodule，并写入来源记录 `rmdl.bootstrap.json`。当前启动器会保留并纳入暂存。默认安装根 `AGENTS.md`、`.omp/AGENTS.md` 和 `opencode.json`；仅 omp / 仅 OpenCode / 跳过分别省略另一侧入口。omp 通过 `.omp/AGENTS.md` 自动导入规则与基线，OpenCode 通过 `opencode.json` 显式加载基线。
 
-首次下载工具会复用 Git 凭据与代理。Windows 没有显式 Git/环境代理时，启动器尝试读取已启用的系统 HTTP 代理；也可设置 `RMDL_PROXY` 或传入 `--proxy`。不会写入全局 Git 设置。当前功能分支尚未合并 main，独立启动器默认从 `chore/dotnet11-product-version-standards` 获取工具；可用 `RMDL_BOOTSTRAP_REF` 指定其他包含脚本的分支/Tag。
+首次下载工具会复用 Git 凭据与代理。Windows 没有显式 Git/环境代理时，启动器尝试读取已启用的系统 HTTP 代理；也可设置 `RMDL_PROXY` 或传入 `--proxy`。不会写入全局 Git 设置。独立启动器默认从 `main` 获取工具；可用 `RMDL_BOOTSTRAP_REF` 指定其他包含脚本的分支/Tag。
 
 成功后，在业务目录打开 omp 或 OpenCode，输入：**“请按 RMDL 标准引导我完成新项目选型。”** 接入脚本只准备规范，不自动选择框架/数据库、不填写审批、不创建业务代码。也可手动运行 `node vendor/rmdl/scripts/rmdl.mjs init new --root .` 开始选型。
 

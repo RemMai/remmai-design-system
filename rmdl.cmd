@@ -23,8 +23,7 @@ exit /b 1
   const directory = path.dirname(launcher);
   const args = process.argv.slice(2);
   const repository = process.env.RMDL_BOOTSTRAP_REPOSITORY || 'https://github.com/RemMai/remmai-design-system.git';
-  // This feature branch carries the installer until it is merged into main.
-  const ref = process.env.RMDL_BOOTSTRAP_REF || 'chore/dotnet11-product-version-standards';
+  const ref = process.env.RMDL_BOOTSTRAP_REF || 'main';
   let temporary;
 
   function git(arguments_, proxy) {
