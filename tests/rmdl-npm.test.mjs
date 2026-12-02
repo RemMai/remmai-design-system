@@ -4,13 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
+import {MANAGED_BEGIN} from '../scripts/agent-files.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'bin/rem.mjs');
 const roots = [];
 const tempBase = process.platform === 'win32' && fs.existsSync(path.join(os.tmpdir(), 'opencode'))
   ? path.join(os.tmpdir(), 'opencode') : os.tmpdir();
+const globalDir = fs.mkdtempSync(path.join(tempBase, 'rmdl-npm-global-'));
+roots.push(globalDir);
 
 function project(name = 'product') {
   const dir = fs.mkdtempSync(path.join(tempBase, `rmdl-npm-${name}-`));
@@ -18,12 +21,23 @@ function project(name = 'product') {
   return dir;
 }
 
-function run(root, ...args) {
+function runEnv(extraEnv, root, ...args) {
   const result = spawnSync(process.execPath, [cli, ...args, root], {
     encoding: 'utf8',
-    env: { ...process.env, RMDL_STANDARD_DIR: repo, RMDL_LAUNCHER_PATH: '' },
+    env: {
+      ...process.env,
+      RMDL_STANDARD_DIR: repo,
+      RMDL_LAUNCHER_PATH: '',
+      RMDL_GLOBAL_DIR: globalDir,
+      RMDL_AGENT: '',
+      ...extraEnv,
+    },
   });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+function run(root, ...args) {
+  return runEnv({}, root, ...args);
 }
 
 test.after(() => {
@@ -110,6 +124,53 @@ test('update refuses locally modified standard files unless forced', () => {
   const forced = run(root, 'update', '--agent', 'skip', '--force');
   assert.equal(forced.status, 0, forced.output);
   assert.doesNotMatch(fs.readFileSync(target, 'utf8'), /本地私改/);
+});
+
+test('init merges an existing AGENTS.md instead of replacing it', () => {
+  const root = project('merge-init');
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# My project rules\n\nKeep me.\n');
+  const result = run(root, 'init', '--agent', 'omp');
+  assert.equal(result.status, 0, result.output);
+  const text = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.match(text, /# My project rules/);
+  assert.match(text, /Keep me\./);
+  assert.ok(text.includes(MANAGED_BEGIN));
+  assert.match(text, /vendor\/rmdl\/policy\/session-baseline\.md/);
+});
+
+test('agent command saves the machine default and applies it to the project', () => {
+  const root = project('agent-command');
+  const global = project('agent-command-global');
+  const env = { RMDL_GLOBAL_DIR: path.join(global, 'config') };
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Mine\n');
+  const saved = runEnv(env, root, 'agent', 'omp');
+  assert.equal(saved.status, 0, saved.output);
+  const config = JSON.parse(fs.readFileSync(path.join(global, 'config', 'rmdl.config.json'), 'utf8'));
+  assert.equal(config.agent, 'omp');
+  assert.ok(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8').includes(MANAGED_BEGIN));
+  assert.equal(fs.existsSync(path.join(root, 'opencode.json')), false);
+
+  // No --agent: init picks up the machine-wide choice.
+  const init = runEnv(env, root, 'init');
+  assert.equal(init.status, 0, init.output);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'rmdl.bootstrap.json'), 'utf8')).agent, 'omp');
+  assert.equal(fs.existsSync(path.join(root, 'opencode.json')), false);
+});
+
+test('update refreshes the managed block without duplicating it', () => {
+  const root = project('merge-update');
+  assert.equal(run(root, 'init', '--agent', 'omp').status, 0);
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Mine\n');
+  const first = run(root, 'update', '--agent', 'omp');
+  assert.equal(first.status, 0, first.output);
+  const text = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.match(text, /# Mine/);
+  assert.equal(text.split(MANAGED_BEGIN).length - 1, 1);
+  const second = run(root, 'update', '--agent', 'omp');
+  assert.equal(second.status, 0, second.output);
+  const again = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.equal(again.split(MANAGED_BEGIN).length - 1, 1);
+  assert.match(again, /# Mine/);
 });
 
 test('version and enable/disable work without Git submodules', () => {
