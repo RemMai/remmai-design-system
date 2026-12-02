@@ -5,12 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {MANAGED_BEGIN} from '../scripts/agent-files.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(repo, 'scripts/bootstrap.mjs');
 const roots = [];
 const tempBase = process.platform === 'win32' && fs.existsSync(path.join(os.tmpdir(), 'opencode'))
   ? path.join(os.tmpdir(), 'opencode') : os.tmpdir();
+const isolatedGlobal = fs.mkdtempSync(path.join(tempBase, 'rmdl-bootstrap-global-'));
+process.env.RMDL_GLOBAL_DIR = isolatedGlobal;
+process.env.RMDL_AGENT = 'all';
+process.on('exit', () => fs.rmSync(isolatedGlobal, {recursive: true, force: true}));
 
 function git(root, ...args) {
   const result = spawnSync('git', ['-C', root, ...args], {encoding: 'utf8'});
@@ -25,7 +30,7 @@ function fixture() {
   const destination = path.join(root, 'new product 空目录');
   fs.mkdirSync(source);
   fs.mkdirSync(destination);
-  for (const file of ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs', 'scripts/bootstrap.mjs', 'rmdl.cmd',
+  for (const file of ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs', 'scripts/bootstrap.mjs', 'scripts/agent-files.mjs', 'scripts/global-agent.mjs', 'scripts/tui.mjs', 'rmdl.cmd',
     'templates/project/AGENTS.md', 'templates/project/CLAUDE.md', 'templates/project/opencode.json', 'templates/project/.omp/AGENTS.md']) {
     fs.mkdirSync(path.dirname(path.join(source, file)), {recursive: true});
     fs.copyFileSync(path.join(repo, file), path.join(source, file));
@@ -74,18 +79,33 @@ test('explicit non-default branch is pinned instead of remote HEAD', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(destination, 'rmdl.bootstrap.json'))).commit, commit);
 });
 
-test('existing files and existing Git repositories are never overwritten', () => {
+test('existing non-agent files and existing Git repositories are never overwritten', () => {
   const {source, destination} = fixture();
-  fs.writeFileSync(path.join(destination, 'AGENTS.md'), 'my existing rules');
+  fs.writeFileSync(path.join(destination, 'notes.txt'), 'keep me');
   const result = run(source, destination);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /不是空目录/);
-  assert.deepEqual(fs.readdirSync(destination), ['AGENTS.md']);
-  assert.equal(fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8'), 'my existing rules');
-  fs.unlinkSync(path.join(destination, 'AGENTS.md'));
+  assert.deepEqual(fs.readdirSync(destination), ['notes.txt']);
+  assert.equal(fs.readFileSync(path.join(destination, 'notes.txt'), 'utf8'), 'keep me');
+  fs.unlinkSync(path.join(destination, 'notes.txt'));
   git(destination, 'init');
   assert.notEqual(run(source, destination).status, 0);
   assert.deepEqual(fs.readdirSync(destination), ['.git']);
+});
+
+test('existing AGENTS.md survives init and gains a managed block', () => {
+  const {source, destination} = fixture();
+  const custom = '# My project rules\n\nKeep me.\n';
+  fs.writeFileSync(path.join(destination, 'AGENTS.md'), custom);
+  const result = run(source, destination);
+  assert.equal(result.status, 0, result.stderr);
+  const text = fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8');
+  assert.match(text, /# My project rules/);
+  assert.match(text, /Keep me\./);
+  assert.ok(text.includes(MANAGED_BEGIN));
+  assert.match(text, /vendor\/rmdl\/policy\/session-baseline\.md/);
+  assert.ok(fs.existsSync(path.join(destination, '.omp/AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(destination, 'opencode.json')));
 });
 
 for (const failure of ['unreachable', 'invalid-ref', 'missing-template']) {
@@ -177,34 +197,37 @@ test('update fetches remote HEAD, preserves product selection and merges OpenCod
   assert.match(git(destination, 'ls-files', '--stage', 'vendor/rmdl'), new RegExp(`^160000 ${commit} `));
 });
 
-test('custom agent rules block automatic replacement; skip still allows a standard update', () => {
-  const {source, destination, commit} = fixture();
+test('custom AGENTS.md is preserved and refreshed through the managed block', () => {
+  const {source, destination} = fixture();
   assert.equal(run(source, destination).status, 0);
   const custom = 'my custom rules\n';
   fs.writeFileSync(path.join(destination, 'AGENTS.md'), custom);
   const next = advance(source);
-  const rejected = run(source, destination, '--action', 'update');
-  assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /AGENTS.md 有自定义修改/);
-  assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), commit);
-  assert.equal(fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8'), custom);
+  const updated = run(source, destination, '--action', 'update');
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), next);
+  const text = fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8');
+  assert.match(text, /my custom rules/);
+  assert.match(text, /New standard rule/);
+  assert.ok(text.includes(MANAGED_BEGIN));
+  const beforeSkip = text;
   const skipped = run(source, destination, '--action', 'update', '--agent', 'skip');
   assert.equal(skipped.status, 0, skipped.stderr);
-  assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), next);
-  assert.equal(fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8'), custom);
+  assert.equal(fs.readFileSync(path.join(destination, 'AGENTS.md'), 'utf8'), beforeSkip);
 });
 
-test('custom .omp entrypoint also blocks automatic replacement', () => {
-  const {source, destination, commit} = fixture();
+test('custom .omp entrypoint is merged on update', () => {
+  const {source, destination} = fixture();
   assert.equal(run(source, destination, '--agent', 'omp').status, 0);
   const custom = 'my custom omp rules\n';
   fs.writeFileSync(path.join(destination, '.omp/AGENTS.md'), custom);
   advance(source);
-  const rejected = run(source, destination, '--action', 'update', '--agent', 'omp');
-  assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /\.omp\/AGENTS\.md 有自定义修改/);
-  assert.equal(git(path.join(destination, 'vendor/rmdl'), 'rev-parse', 'HEAD'), commit);
-  assert.equal(fs.readFileSync(path.join(destination, '.omp/AGENTS.md'), 'utf8'), custom);
+  const updated = run(source, destination, '--action', 'update', '--agent', 'omp');
+  assert.equal(updated.status, 0, updated.stderr);
+  const text = fs.readFileSync(path.join(destination, '.omp/AGENTS.md'), 'utf8');
+  assert.match(text, /my custom omp rules/);
+  assert.ok(text.includes(MANAGED_BEGIN));
+  assert.match(text, /@\.\.\/AGENTS\.md/);
 });
 
 test('dirty submodule and missing update revisions keep the pinned checkout intact', () => {

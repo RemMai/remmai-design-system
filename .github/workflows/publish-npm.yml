@@ -73,6 +73,9 @@ jobs:
       - name: npm mode tests
         run: node --test tests/rmdl-npm.test.mjs
 
+      - name: TUI and managed merge tests
+        run: node --test tests/rmdl-tui.test.mjs
+
       - name: Build standard snapshot
         run: node scripts/prepack.mjs
 

@@ -13,13 +13,16 @@
   "files": [
     "bin/",
     "scripts/npm-mode.mjs",
+    "scripts/agent-files.mjs",
+    "scripts/global-agent.mjs",
+    "scripts/tui.mjs",
     "standard/",
     "VERSION",
     "README.md"
   ],
   "scripts": {
     "check": "node scripts/check-repo.mjs",
-    "test": "node --test tests/rmdl-guard.test.mjs tests/rmdl-bootstrap.test.mjs tests/rmdl-npm.test.mjs tests/rmdl-cli-hint.test.mjs",
+    "test": "node --test tests/rmdl-guard.test.mjs tests/rmdl-bootstrap.test.mjs tests/rmdl-npm.test.mjs tests/rmdl-cli-hint.test.mjs tests/rmdl-tui.test.mjs",
     "prepack": "node scripts/prepack.mjs",
     "pack:dry": "node scripts/prepack.mjs && npm pack --dry-run"
   },

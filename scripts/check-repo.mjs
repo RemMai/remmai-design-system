@@ -15,6 +15,8 @@ const required = [
   'scripts/bootstrap.mjs', 'rmdl.cmd', 'tests/rmdl-bootstrap.test.mjs',
   'package.json', 'VERSION', 'bin/rem.mjs', 'scripts/npm-mode.mjs',
   'scripts/prepack.mjs', 'tests/rmdl-npm.test.mjs',
+  'scripts/tui.mjs', 'scripts/agent-files.mjs', 'scripts/global-agent.mjs',
+  'tests/rmdl-tui.test.mjs',
 ];
 const problems = [];
 for (const file of required) if (!fs.existsSync(path.join(root, file))) problems.push(`Missing file: ${file}`);
@@ -26,6 +28,9 @@ if (pkg) {
   if (pkg.name !== 'rem-ai-design') problems.push(`package.json name must stay rem-ai-design (got ${pkg.name})`);
   if (pkg.version !== version) problems.push(`package.json version ${pkg.version} != VERSION ${version}`);
   if (!pkg.bin?.remdl || !pkg.bin?.rem) problems.push('package.json: bin must expose both remdl and rem');
+  for (const file of ['scripts/npm-mode.mjs', 'scripts/agent-files.mjs', 'scripts/global-agent.mjs', 'scripts/tui.mjs']) {
+    if (!Array.isArray(pkg.files) || !pkg.files.includes(file)) problems.push(`package.json: files must ship ${file}`);
+  }
   if (!Array.isArray(pkg.files) || !pkg.files.includes('standard/')) problems.push('package.json: files must ship the standard/ snapshot');
 }
 for (const [file, baseline] of [['opencode.json', 'policy/session-baseline.md'], ['templates/project/opencode.json', 'vendor/rmdl/policy/session-baseline.md']]) {

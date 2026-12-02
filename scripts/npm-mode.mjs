@@ -13,19 +13,18 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import {
+  alternateOpencodeConfig,
+  entryTemplates,
+  mergeManagedEntry,
+  mergeOpencode,
+  mergeableEntry,
+  readTemplate,
+} from './agent-files.mjs';
 
 export const RECORD_FILE = 'rmdl.bootstrap.json';
 const STANDARD_META = '.rmdl-standard.json';
-const ENTRY_FILES = {
-  omp: ['AGENTS.md', '.omp/AGENTS.md'],
-  opencode: ['AGENTS.md', 'opencode.json'],
-  all: ['AGENTS.md', '.omp/AGENTS.md', 'opencode.json'],
-};
 const DEFAULT_AGENT = 'all';
-
-function entryFilesFor(agent) {
-  return ENTRY_FILES[agent] ?? ENTRY_FILES[DEFAULT_AGENT];
-}
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'artifacts',
@@ -124,10 +123,12 @@ function assertInstallable(root) {
   if (!stat) return false;
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`目标路径不是普通目录：${root}`);
   const launcher = projectLauncher(root);
-  const allowed = new Set([launcher, path.join(root, '.git')].filter(Boolean));
-  const blocking = fs.readdirSync(root).map(name => path.join(root, name)).filter(entry => !allowed.has(entry));
+  const allowed = new Set([launcher].filter(Boolean));
+  const blocking = fs.readdirSync(root)
+    .map(name => path.join(root, name))
+    .filter(entry => !allowed.has(entry) && !mergeableEntry(root, entry));
   if (blocking.length) {
-    throw new Error(`目标目录不是空目录，已存在：${blocking.map(entry => path.basename(entry)).join(', ')}\n请换一个空目录，或先手动清理。`);
+    throw new Error(`目标目录不是空目录，已存在：${blocking.map(entry => path.basename(entry)).join(', ')}\n只允许已有的 AGENTS.md、.omp/AGENTS.md、opencode.json 参与受管合并；请先清理其他内容。`);
   }
   return true;
 }
@@ -144,23 +145,28 @@ function copyStandard(source, destination) {
   });
 }
 
-/** 模板内容与 agent 选择一致：skip 时不写任何 Agent 入口。 */
-function entryContents(standardDir, agent) {
+/**
+ * 模板内容与 agent 选择一致：skip 时不写任何 Agent 入口。
+ * 目标目录已有入口时只合并受管区块，保留用户自己的内容。
+ */
+function entryContents(standardDir, agent, { root = null, previousStandardDir = null } = {}) {
   if (agent === 'skip') return {};
+  const templates = entryTemplates(standardDir, agent);
+  if (!root) return templates;
+  const alternate = alternateOpencodeConfig(root);
+  if (templates['opencode.json'] && alternate) {
+    throw new Error(`发现其他 OpenCode 配置入口 ${alternate}；请先人工合并，或选择 --agent skip 仅更新标准。`);
+  }
   const files = {};
-  for (const file of entryFilesFor(agent)) {
-    const source = path.join(standardDir, 'templates/project', file);
-    if (!fs.existsSync(source)) throw new Error(`标准快照缺少模板：templates/project/${file}`);
-    files[file] = fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n').replace(/\n?$/, '\n');
-  }
-  if (files['.omp/AGENTS.md'] && (!files['.omp/AGENTS.md'].includes('../AGENTS.md') || !files['.omp/AGENTS.md'].includes('../vendor/rmdl/policy/session-baseline.md'))) {
-    throw new Error('omp 模板必须导入 ../AGENTS.md 与 ../vendor/rmdl/policy/session-baseline.md');
-  }
-  if (files['opencode.json']) {
-    const config = JSON.parse(files['opencode.json']);
-    if (!config.instructions?.includes('vendor/rmdl/policy/session-baseline.md')) {
-      throw new Error('OpenCode 模板未绑定 vendor/rmdl/policy/session-baseline.md');
-    }
+  for (const [file, incoming] of Object.entries(templates)) {
+    const target = path.join(root, file);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error(`拒绝写入非普通文件：${file}`);
+    const existing = stat ? fs.readFileSync(target, 'utf8') : null;
+    const previous = previousStandardDir ? readTemplate(previousStandardDir, file) : null;
+    files[file] = file === 'opencode.json'
+      ? mergeOpencode(existing, incoming)
+      : mergeManagedEntry(existing, previous, incoming);
   }
   return files;
 }
@@ -186,16 +192,13 @@ export function initFromStandard({ root, standardDir, meta, packageName, agent =
   const existed = assertInstallable(target);
   const stage = fs.mkdtempSync(path.join(parent, '.rmdl-setup-'));
   const created = [];
+  const entryBackups = new Map();
   try {
     const vendor = path.join(stage, 'vendor/rmdl');
     fs.mkdirSync(path.dirname(vendor), { recursive: true });
     copyStandard(standardDir, vendor);
 
-    const entries = entryContents(standardDir, agent);
-    for (const [file, contents] of Object.entries(entries)) {
-      fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true });
-      fs.writeFileSync(path.join(stage, file), contents);
-    }
+    const entries = entryContents(standardDir, agent, { root: target });
 
     const record = {
       source: 'npm',
@@ -222,9 +225,32 @@ export function initFromStandard({ root, standardDir, meta, packageName, agent =
       fs.renameSync(path.join(stage, name), destination);
       created.push(destination);
     }
+    // 入口文件在目标目录原地合并：已有 AGENTS.md / opencode.json 只更新受管部分。
+    for (const file of Object.keys(entries)) {
+      const destination = path.join(target, file);
+      const stat = fs.lstatSync(destination, { throwIfNoEntry: false });
+      if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error(`拒绝写入非普通文件：${file}`);
+      entryBackups.set(destination, stat ? fs.readFileSync(destination) : null);
+    }
+    for (const [file, contents] of Object.entries(entries)) {
+      const destination = path.join(target, file);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, contents);
+    }
+    if (Object.keys(entries).length && gitAvailable() && fs.existsSync(path.join(target, '.git'))) {
+      git(target, ['add', '--', ...Object.keys(entries)]);
+    }
     return record;
   } catch (error) {
+    for (const [file, previous] of entryBackups) {
+      if (previous === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, previous);
+    }
     for (const file of created.reverse()) fs.rmSync(file, { recursive: true, force: true });
+    for (const file of [...entryBackups.keys()].reverse()) {
+      const parent = path.dirname(file);
+      if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
+    }
     if (!existed && fs.existsSync(target) && !fs.readdirSync(target).length) fs.rmdirSync(target);
     throw error;
   } finally {
@@ -301,37 +327,8 @@ function assertUnmodified(root, record) {
   return { ...diff, extra };
 }
 
-function normalizeText(text) {
-  return text.replace(/\r\n/g, '\n').trim();
-}
-
 function mergeEntries({ root, standardDir, newStandardDir, agent }) {
-  if (agent === 'skip') return {};
-  const files = entryContents(newStandardDir, agent);
-  for (const file of Object.keys(files)) {
-    if (file === 'opencode.json') continue;
-    const current = path.join(root, file);
-    if (!fs.existsSync(current)) continue;
-    const previousFile = path.join(standardDir, 'templates/project', file);
-    const previous = fs.existsSync(previousFile) ? normalizeText(fs.readFileSync(previousFile, 'utf8')) : null;
-    if (previous === null || normalizeText(fs.readFileSync(current, 'utf8')) !== previous) {
-      throw new Error(`${file} 已被本地修改，未覆盖。请先人工合并，或把该文件还原后重试。`);
-    }
-  }
-  const currentConfig = path.join(root, 'opencode.json');
-  if (files['opencode.json'] && fs.existsSync(currentConfig)) {
-    let config;
-    try { config = JSON.parse(fs.readFileSync(currentConfig, 'utf8')); }
-    catch { throw new Error('opencode.json 不是有效 JSON，无法安全合并 Agent 入口'); }
-    if (config.instructions !== undefined && (!Array.isArray(config.instructions) || config.instructions.some(v => typeof v !== 'string'))) {
-      throw new Error('opencode.json instructions 必须是字符串数组，未自动改写');
-    }
-    const incoming = JSON.parse(files['opencode.json']);
-    config.$schema ??= incoming.$schema;
-    config.instructions = [...new Set([...(config.instructions ?? []), ...incoming.instructions])];
-    files['opencode.json'] = JSON.stringify(config, null, 2) + '\n';
-  }
-  return files;
+  return entryContents(newStandardDir, agent, { root, previousStandardDir: standardDir });
 }
 
 /**
