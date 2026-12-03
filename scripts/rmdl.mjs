@@ -9,25 +9,12 @@ import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline/promises';
 import {execFileSync} from 'node:child_process';
+import {
+  STANDARD_VERSION as VERSION,
+  buildProjectConfig,
+  validateSelection,
+} from './project-selection.mjs';
 
-const VERSION = '0.3.0';
-const FIXED = Object.freeze({
-  webFramework: 'react', language: 'typescript-strict', runtime: 'node', packageManager: 'npm',
-  uiLibrary: 'heroui-v3', cssEngine: 'tailwind-v4', iconSet: 'lucide',
-  designSystem: 'rmdl-core', sharedUiPackage: '@remmai/rmdl-ui', uiVersion: VERSION,
-  dotnetTarget: 'net11.0',
-});
-const allowed = Object.freeze({
-  operation: ['new', 'refactor'],
-  productType: ['admin', 'data', 'portal', 'game', 'content', 'tool', 'service'],
-  frontendMode: ['engineered', 'static-html', 'none'],
-  frontendFramework: ['vite', 'next', 'none'],
-  backendLanguage: ['dotnet', 'java', 'python', 'node', 'none'],
-  productionDatabase: ['postgresql', 'mariadb', 'sqlite', 'none'],
-  deployment: ['docker', 'linux', 'windows', 'hybrid', 'caddy-static', 'nginx-static', 'cloudflare-pages', 'oss-static', 'not-applicable'],
-  migrationStrategy: ['not-applicable', 'incremental', 'rewrite'],
-});
-const ormDefaults = Object.freeze({dotnet:'freesql', java:'hibernate', python:'sqlalchemy', node:'drizzle', none:'none'});
 const forbidden = [
   '@mui/material', '@mui/system', 'antd', '@chakra-ui/react', '@mantine/core',
   'bootstrap', 'react-bootstrap', 'primereact', 'semantic-ui-react',
@@ -58,64 +45,6 @@ function cliInvocation(root, subcommand = '') {
 function readJSON(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 function writeJSON(file, data) { fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n'); }
 function err(result, text) { result.push(text); }
-function validateSelection(config) {
-  const errors = [];
-  if (config.standardVersion !== VERSION) err(errors, `standardVersion 必须是 ${VERSION}`);
-  if (!config.projectName || typeof config.projectName !== 'string') err(errors, '缺少 projectName');
-  const s = config.selection ?? {};
-  for (const [field, values] of Object.entries(allowed)) {
-    if (!values.includes(s[field])) err(errors, `selection.${field} 不合法: ${String(s[field])}`);
-  }
-  for (const [key, value] of Object.entries(FIXED)) {
-    if (config.fixed?.[key] !== value) err(errors, `fixed.${key} 必须为 ${value}`);
-  }
-  const v = config.versioning;
-  if (v?.source !== 'VERSION' || v?.buildId !== 'git-commit') err(errors, 'versioning 必须绑定 source=VERSION 与 buildId=git-commit');
-  const placements = s.frontendMode === 'none' ? ['none'] : ['footer', 'menu', 'header', 'changelog-page'];
-  if (!placements.includes(v?.frontendPlacement)) err(errors, 'versioning.frontendPlacement 必须按 footer > menu > header > changelog-page 选择；无前端为 none');
-  if (s.productType === 'service') {
-    if (s.frontendMode !== 'none' || s.frontendFramework !== 'none') err(errors, 'service 类型必须 frontendMode=none 且 frontendFramework=none');
-  } else if (s.frontendMode === 'none') {
-    err(errors, '非 service 类型必须选择前端实现模式');
-  } else if (s.frontendMode === 'static-html') {
-    if (s.productType !== 'tool') err(errors, 'static-html 模式仅适用于 tool 类型轻量网页');
-    if (s.frontendFramework !== 'none') err(errors, 'static-html 模式必须 frontendFramework=none');
-    if (s.backendLanguage !== 'none' || s.productionDatabase !== 'none') err(errors, 'static-html 模式必须选择无后端和无生产数据库');
-  } else if (s.frontendFramework === 'none') {
-    err(errors, 'engineered 模式必须选择 vite 或 next');
-  }
-  if (s.operation === 'new' ? s.migrationStrategy !== 'not-applicable' : s.migrationStrategy === 'not-applicable') {
-    err(errors, '新建项目 migrationStrategy=not-applicable；重构必须选 incremental/rewrite');
-  }
-  if (s.orm !== ormDefaults[s.backendLanguage]) {
-    if (!(s.backendLanguage === 'dotnet' && s.orm === 'efcore')) {
-      err(errors, `backendLanguage=${s.backendLanguage} 默认 ORM 必须是 ${ormDefaults[s.backendLanguage]}`);
-    } else {
-      // 例外不能由机器自行批准，需经受保护的审批记录。
-      const ref = String(config.governance?.approvalReference || '');
-      if (!ref.startsWith('ADR-')) err(errors, 'EF Core 例外需要先有 ADR 编号并在 approvalReference 以 ADR- 开头记录');
-    }
-  }
-  if (s.backendLanguage === 'none' && s.productionDatabase !== 'none') err(errors, '无后端项目应将生产数据库选为 none');
-  if (s.backendLanguage !== 'none' && s.productionDatabase === 'none') err(errors, '有后端项目必须明确选择生产数据库');
-  if (!['rmdl-auth', 'none'].includes(s.auth)) err(errors, 'selection.auth 必须明确 rmdl-auth（RemMai.Rmdl.Auth）或 none；认证方式不能留空');
-  if (s.auth === 'rmdl-auth' && s.backendLanguage !== 'dotnet') err(errors, 'RMDL Auth 目前仅提供 .NET 实现；非 .NET 后端使用 rmdl-auth 需所有者 ADR 例外');
-  if (s.auth === 'rmdl-auth' && s.backendLanguage === 'none') err(errors, '无后端项目不能选择 rmdl-auth');
-  const backendDeployments = ['docker', 'linux', 'windows', 'hybrid'];
-  const staticDeployments = ['caddy-static', 'nginx-static', 'cloudflare-pages', 'oss-static'];
-  if (s.backendLanguage === 'none' && s.frontendMode === 'none' && s.deployment !== 'not-applicable') {
-    err(errors, '无前端、无后端项目应将 deployment 设为 not-applicable');
-  } else if (s.backendLanguage === 'none' && s.frontendMode !== 'none' && !staticDeployments.includes(s.deployment)) {
-    err(errors, '无后端 Web 项目必须选择静态托管目标：Caddy、Nginx、Cloudflare Pages 或 OSS');
-  } else if (s.backendLanguage !== 'none' && !backendDeployments.includes(s.deployment)) {
-    err(errors, '有后端项目必须选择 Docker、Linux、Windows 或混合部署');
-  }
-  if (config.governance?.state !== 'locked') err(errors, '项目未锁定：必须先完成用户审批（draft 不可交付）');
-  if (!String(config.governance?.approvedBy || '').trim()) err(errors, '缺少治理审批者 approvedBy');
-  if (!String(config.governance?.approvalReference || '').trim()) err(errors, '缺少可追溯审批记录 approvalReference');
-  if (!String(config.governance?.approvedAt || '').trim()) err(errors, '缺少 approvedAt');
-  return errors;
-}
 function majorVersion(value, major) {
   const s = String(value ?? '').trim();
   return new RegExp(`^(?:[~^]|>=)?${major}(?:[.]|$)`).test(s);
@@ -419,14 +348,9 @@ async function init(root, operation) {
     const migrationStrategy=operation==='new'?'not-applicable':await choose(rl,'重构迁移策略',[
       'incremental — 渐进迁移，默认推荐','rewrite — 完整重写（需额外风险评估）',
     ]);
-    const config={
-      $schema:'./policy/rmdl-project.schema.json',standardVersion:VERSION,projectName,
-      selection:{operation,productType,frontendMode,frontendFramework,backendLanguage,
-        orm:ormDefaults[backendLanguage],productionDatabase,auth,deployment,migrationStrategy},
-      fixed:{...FIXED},
-      versioning:{source:'VERSION',buildId:'git-commit',frontendPlacement:frontendMode==='none'?'none':'changelog-page'},
-      governance:{state:'draft',approvedBy:null,approvalReference:null,approvedAt:null},
-    };
+    const config=buildProjectConfig({operation, projectName,
+      selection:{productType, frontendMode, frontendFramework, backendLanguage,
+        productionDatabase, auth, deployment, migrationStrategy}});
     writeJSON(dest, config);
     process.stdout.write(`\n选型草稿已生成：rmdl.project.json\n下一步：请所有者审查，再执行 ${cliInvocation(root, 'approve')}。草稿状态禁止直接开发/交付。\n`);
   } finally {rl.close();}

@@ -16,6 +16,7 @@
     "scripts/agent-files.mjs",
     "scripts/global-agent.mjs",
     "scripts/tui.mjs",
+    "scripts/project-selection.mjs",
     "standard/",
     "VERSION",
     "README.md"

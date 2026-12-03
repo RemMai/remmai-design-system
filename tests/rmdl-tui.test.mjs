@@ -7,7 +7,8 @@ import {
   mergeManagedEntry,
   mergeOpencode,
 } from '../scripts/agent-files.mjs';
-import {nextIndex, select} from '../scripts/tui.mjs';
+import {ask, nextIndex, select} from '../scripts/tui.mjs';
+import {buildProjectConfig, validateDefinition, validateSelection} from '../scripts/project-selection.mjs';
 
 function fakeInput() {
   const input = new PassThrough();
@@ -15,6 +16,13 @@ function fakeInput() {
   input.setRawMode = () => input;
   input.resume = () => input;
   input.pause = () => input;
+  return input;
+}
+
+function ttyInput() {
+  const input = new PassThrough();
+  input.isTTY = true;
+  input.setRawMode = () => input;
   return input;
 }
 
@@ -80,6 +88,71 @@ test('select supports number shortcuts and Escape cancellation', async () => {
   });
   secondInput.emit('keypress', '\x1b', {name: 'escape'});
   assert.equal(await cancelled, null);
+});
+
+test('ask resolves typed input and falls back to the default', async () => {
+  const input = ttyInput();
+  const {output} = fakeOutput();
+  const pending = ask('项目目录', {defaultValue: 'D:/work', input, output});
+  input.write('\n');
+  assert.equal(await pending, 'D:/work');
+
+  const typedInput = ttyInput();
+  const typed = ask('项目目录', {defaultValue: 'D:/work', input: typedInput, output: fakeOutput().output});
+  typedInput.write('  E:/repo  \n');
+  assert.equal(await typed, 'E:/repo');
+});
+
+test('selection builder keeps the governance contract', () => {
+  const config = buildProjectConfig({
+    operation: 'new',
+    projectName: 'Blog',
+    selection: {
+      productType: 'content', frontendMode: 'engineered', frontendFramework: 'vite',
+      backendLanguage: 'dotnet', productionDatabase: 'postgresql', auth: 'rmdl-auth',
+      deployment: 'docker', migrationStrategy: 'not-applicable',
+    },
+  });
+  assert.equal(config.standardVersion, '0.3.0');
+  assert.equal(config.selection.orm, 'freesql');
+  assert.equal(config.versioning.frontendPlacement, 'changelog-page');
+  assert.deepEqual(validateDefinition(config), []);
+  assert.match(validateSelection(config).join('\n'), /未锁定/);
+
+  const service = buildProjectConfig({
+    operation: 'refactor',
+    projectName: 'Svc',
+    selection: {
+      productType: 'service', frontendMode: 'none', frontendFramework: 'none',
+      backendLanguage: 'node', productionDatabase: 'postgresql', auth: 'none',
+      deployment: 'linux', migrationStrategy: 'incremental',
+    },
+  });
+  assert.equal(service.versioning.frontendPlacement, 'none');
+  assert.deepEqual(validateDefinition(service), []);
+});
+
+test('fullscreen select renders the working directory footer', async () => {
+  const input = fakeInput();
+  const {output, text} = fakeOutput();
+  output.rows = 20;
+  output.columns = 80;
+  const pending = select({
+    title: '技术选型',
+    options: [
+      {value: 'new', label: '新建项目', hint: '全新工程'},
+      {value: 'refactor', label: '重构现有项目', hint: '先审计'},
+    ],
+    fullscreen: true,
+    status: 'D:/RemMaiCodes/RemMai_Blog_V2',
+    input,
+    output,
+  });
+  input.emit('keypress', '1', {name: '1'});
+  assert.equal(await pending, 'new');
+  assert.match(text(), /技术选型/);
+  assert.match(text(), /新建项目/);
+  assert.match(text(), /D:\/RemMaiCodes\/RemMai_Blog_V2/);
 });
 
 test('managed merge preserves user content and stays idempotent', () => {

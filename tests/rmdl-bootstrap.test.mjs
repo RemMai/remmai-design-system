@@ -30,7 +30,7 @@ function fixture() {
   const destination = path.join(root, 'new product 空目录');
   fs.mkdirSync(source);
   fs.mkdirSync(destination);
-  for (const file of ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs', 'scripts/bootstrap.mjs', 'scripts/agent-files.mjs', 'scripts/global-agent.mjs', 'scripts/tui.mjs', 'rmdl.cmd',
+  for (const file of ['RMDL.md', 'policy/session-baseline.md', 'scripts/rmdl.mjs', 'scripts/project-selection.mjs', 'scripts/bootstrap.mjs', 'scripts/agent-files.mjs', 'scripts/global-agent.mjs', 'scripts/tui.mjs', 'rmdl.cmd',
     'templates/project/AGENTS.md', 'templates/project/CLAUDE.md', 'templates/project/opencode.json', 'templates/project/.omp/AGENTS.md']) {
     fs.mkdirSync(path.dirname(path.join(source, file)), {recursive: true});
     fs.copyFileSync(path.join(repo, file), path.join(source, file));
@@ -324,6 +324,7 @@ test('project checks run only scripts that exist and propagate failures', () => 
   const {destination} = fixture();
   fs.mkdirSync(path.join(destination, 'vendor/rmdl/scripts'), {recursive: true});
   fs.copyFileSync(path.join(repo, 'scripts/rmdl.mjs'), path.join(destination, 'vendor/rmdl/scripts/rmdl.mjs'));
+  fs.copyFileSync(path.join(repo, 'scripts/project-selection.mjs'), path.join(destination, 'vendor/rmdl/scripts/project-selection.mjs'));
   fs.writeFileSync(path.join(destination, 'package.json'), JSON.stringify({
     scripts: {
       typecheck: 'node -e "process.exit(0)"',

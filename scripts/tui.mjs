@@ -5,10 +5,13 @@
  * 调用方据此回退到普通文本提示，保证脚本与测试不受影响。
  */
 import readline from 'node:readline';
+import {createInterface} from 'node:readline/promises';
 
 const HIDE_CURSOR = '\x1b[?25l';
 const SHOW_CURSOR = '\x1b[?25h';
 const CLEAR_LINE = '\x1b[2K';
+const ENTER_ALT_SCREEN = '\x1b[?1049h';
+const LEAVE_ALT_SCREEN = '\x1b[?1049l';
 
 function colorsEnabled(stream = process.stdout) {
   return Boolean(stream.isTTY)
@@ -38,6 +41,19 @@ export function isInteractive() {
 
 export function canUseTui() {
   return isInteractive() && process.env.TERM !== 'dumb' && !process.env.RMDL_NO_TUI;
+}
+
+/** 进入备用屏幕，隐藏光标；返回是否成功。 */
+export function enterFullscreen(output = process.stdout) {
+  if (!output.isTTY) return false;
+  output.write(`${ENTER_ALT_SCREEN}${HIDE_CURSOR}\x1b[2J\x1b[H`);
+  return true;
+}
+
+/** 退出备用屏幕并恢复光标。 */
+export function leaveFullscreen(output = process.stdout) {
+  if (!output.isTTY) return;
+  output.write(`${SHOW_CURSOR}${LEAVE_ALT_SCREEN}`);
 }
 
 export function intro(version = '') {
@@ -103,6 +119,68 @@ function frame({ title, subtitle, options, index, footer }) {
   return lines;
 }
 
+function clipVisible(text, width) {
+  let out = '';
+  let visible = 0;
+  let index = 0;
+  while (index < text.length && visible < width) {
+    const ansi = /^\x1b\[[0-9;]*m/.exec(text.slice(index));
+    if (ansi) {
+      out += ansi[0];
+      index += ansi[0].length;
+      continue;
+    }
+    out += text[index];
+    visible++;
+    index++;
+  }
+  return index < text.length ? `${out}\x1b[0m` : out;
+}
+
+/** 全屏布局：顶部标题与选项，倒数第二行操作提示，最底行显示目录。 */
+function drawFullscreen(output, {title, subtitle, options, index, footer, status}) {
+  const rows = Math.max(12, output.rows || 24);
+  const columns = Math.max(40, output.columns || 80);
+  const capacity = Math.max(3, rows - 5);
+  const start = options.length > capacity
+    ? Math.min(Math.max(0, index - Math.floor(capacity / 2)), options.length - capacity)
+    : 0;
+  const visible = options.slice(start, start + capacity);
+  const labelWidth = Math.max(...visible.map(option => visibleLength(option.label)), 1);
+  const hintWidth = Math.max(...visible.map(option => visibleLength(option.hint ?? '')), 0);
+  const lines = [];
+  lines.push(`  ${theme.brand('◆ RMDL')} ${theme.muted('·')} ${theme.bold(title)}`);
+  if (subtitle) lines.push(`    ${theme.muted(subtitle)}`);
+  lines.push(`  ${theme.dim('─'.repeat(Math.min(46, columns - 4)))}`);
+  visible.forEach((option, at) => {
+    const absolute = start + at;
+    const number = String(absolute + 1);
+    const label = pad(option.label, labelWidth);
+    const hint = option.hint ? `  ${pad(option.hint, hintWidth)}` : '';
+    if (absolute === index) lines.push(`  ${theme.row(` ❯ ${number}  ${label}${hint} `)}`);
+    else lines.push(`    ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
+  });
+  if (options.length > capacity) {
+    lines.push(`    ${theme.muted(`… ${start + 1}-${start + visible.length} / ${options.length}`)}`);
+  }
+
+  const statusLabel = '  目录  ';
+  const available = Math.max(8, columns - statusLabel.length - 2);
+  const statusText = status ?? process.cwd();
+  const shown = statusText.length > available ? `…${statusText.slice(-(available - 1))}` : statusText;
+
+  let buffer = '';
+  const writeRow = (row, text) => {
+    if (row < 1 || row > rows) return;
+    buffer += `\x1b[${row};1H${CLEAR_LINE}${clipVisible(text, columns)}`;
+  };
+  lines.slice(0, rows - 2).forEach((line, at) => writeRow(at + 1, line));
+  for (let row = Math.min(lines.length, rows - 2) + 1; row <= rows - 2; row++) writeRow(row, '');
+  writeRow(rows - 1, `  ${theme.muted(footer ?? '↑/↓ 选择 · Enter 确认 · 数字键直达 · Esc 返回')}`);
+  writeRow(rows, `${statusLabel}${theme.muted(shown)}`);
+  output.write(buffer);
+}
+
 /**
  * 单行选择。返回选项的 value；Esc / q / Ctrl+C 返回 null。
  * 非 TTY 返回 null，由调用方回退到文本菜单。
@@ -113,15 +191,22 @@ export async function select({
   options,
   initial = 0,
   footer,
+  fullscreen = false,
+  status,
   input = process.stdin,
   output = process.stdout,
 }) {
   if (!options?.length || !input.isTTY || !output.isTTY || process.env.RMDL_NO_TUI) return null;
+  const useFullscreen = Boolean(fullscreen);
   const start = Math.min(Math.max(initial, 0), options.length - 1);
   let index = start;
   let rendered = 0;
 
   const draw = () => {
+    if (useFullscreen) {
+      drawFullscreen(output, { title, subtitle, options, index, footer, status });
+      return;
+    }
     const lines = frame({ title, subtitle, options, index, footer });
     if (rendered) output.write(`\x1b[${rendered}A`);
     for (const line of lines) output.write(`\r${CLEAR_LINE}${line}\n`);
@@ -129,17 +214,19 @@ export async function select({
   };
 
   const clear = () => {
-    if (!rendered) return;
-    output.write(`\x1b[${rendered}A`);
-    for (let line = 0; line < rendered; line++) output.write(`\r${CLEAR_LINE}\n`);
-    output.write(`\x1b[${rendered}A\r`);
-    rendered = 0;
+    if (rendered) {
+      output.write(`\x1b[${rendered}A`);
+      for (let line = 0; line < rendered; line++) output.write(`\r${CLEAR_LINE}\n`);
+      output.write(`\x1b[${rendered}A\r`);
+      rendered = 0;
+    }
+    if (useFullscreen) output.write('\x1b[H');
   };
 
   readline.emitKeypressEvents(input);
   input.setRawMode?.(true);
   input.resume?.();
-  output.write(HIDE_CURSOR);
+  if (!useFullscreen) output.write(HIDE_CURSOR);
 
   return new Promise(resolve => {
     let settled = false;
@@ -148,13 +235,15 @@ export async function select({
       settled = true;
       input.removeListener('keypress', onKey);
       clear();
-      output.write(SHOW_CURSOR);
+      if (!useFullscreen) {
+        output.write(SHOW_CURSOR);
+        if (value !== null && value !== undefined) {
+          const chosen = options.find(option => option.value === value);
+          if (chosen) output.write(`  ${theme.good('✓')} ${chosen.label}\n`);
+        }
+      }
       input.setRawMode?.(false);
       input.pause?.();
-      if (value !== null && value !== undefined) {
-        const chosen = options.find(option => option.value === value);
-        if (chosen) output.write(`  ${theme.good('✓')} ${chosen.label}\n`);
-      }
       resolve(value);
     };
 
@@ -182,12 +271,16 @@ export async function select({
   });
 }
 
-/** 文本输入，默认值用方括号提示；Esc 返回 null。 */
-export async function ask(question, { defaultValue = '', input = process.stdin, output = process.stdout } = {}) {
-  const rl = readline.createInterface({ input, output, terminal: Boolean(output.isTTY) });
+/** 文本输入，默认值用方括号提示；空输入返回默认值。 */
+export async function ask(question, { defaultValue = '', input = process.stdin, output = process.stdout, fullscreen = false } = {}) {
+  if (fullscreen && output.isTTY) {
+    const row = Math.max(1, (output.rows || 24) - 3);
+    output.write(`\x1b[${row};1H${CLEAR_LINE}`);
+  }
+  const rl = createInterface({ input, output, terminal: Boolean(output.isTTY) });
   try {
     const suffix = defaultValue ? theme.muted(` [${defaultValue}]`) : '';
-    const answer = (await rl.question(`  ${theme.accent('?')} ${question}${suffix} `)).trim();
+    const answer = String(await rl.question(`  ${theme.accent('?')} ${question}${suffix} `) ?? '').trim();
     return answer || defaultValue;
   } finally {
     rl.close();

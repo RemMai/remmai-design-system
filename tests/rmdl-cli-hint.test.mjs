@@ -31,6 +31,8 @@ test('usage in an installed business repo points at vendor/rmdl/scripts/rmdl.mjs
   const installed = path.join(root, 'vendor', 'rmdl', 'scripts', 'rmdl.mjs');
   fs.mkdirSync(path.dirname(installed), {recursive: true});
   fs.copyFileSync(sourceCli, installed);
+  fs.copyFileSync(path.join(repoRoot, 'scripts', 'project-selection.mjs'),
+    path.join(path.dirname(installed), 'project-selection.mjs'));
   const result = run(installed, [], root);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Usage: node vendor\/rmdl\/scripts\/rmdl\.mjs /);
