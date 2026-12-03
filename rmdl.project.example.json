@@ -11,7 +11,8 @@
     "orm": "freesql",
     "productionDatabase": "postgresql",
     "deployment": "docker",
-    "migrationStrategy": "not-applicable"
+    "migrationStrategy": "not-applicable",
+    "auth": "rmdl-auth"
   },
   "fixed": {
     "webFramework": "react",

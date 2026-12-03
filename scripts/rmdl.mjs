@@ -98,6 +98,9 @@ function validateSelection(config) {
   }
   if (s.backendLanguage === 'none' && s.productionDatabase !== 'none') err(errors, '无后端项目应将生产数据库选为 none');
   if (s.backendLanguage !== 'none' && s.productionDatabase === 'none') err(errors, '有后端项目必须明确选择生产数据库');
+  if (!['rmdl-auth', 'none'].includes(s.auth)) err(errors, 'selection.auth 必须明确 rmdl-auth（RemMai.Rmdl.Auth）或 none；认证方式不能留空');
+  if (s.auth === 'rmdl-auth' && s.backendLanguage !== 'dotnet') err(errors, 'RMDL Auth 目前仅提供 .NET 实现；非 .NET 后端使用 rmdl-auth 需所有者 ADR 例外');
+  if (s.auth === 'rmdl-auth' && s.backendLanguage === 'none') err(errors, '无后端项目不能选择 rmdl-auth');
   const backendDeployments = ['docker', 'linux', 'windows', 'hybrid'];
   const staticDeployments = ['caddy-static', 'nginx-static', 'cloudflare-pages', 'oss-static'];
   if (s.backendLanguage === 'none' && s.frontendMode === 'none' && s.deployment !== 'not-applicable') {
@@ -308,6 +311,28 @@ function checkDotnet(root, config, errors) {
     if (!targets.length || targets.some(v => !/^net11\.0(?:-[a-zA-Z0-9.]+)?$/.test(v))) err(errors, `${rel} 应用目标框架必须显式声明 net11.0（可在最近的 Directory.Build.props 中声明）`);
   }, root);
   if (!count) err(errors, '.NET 项目缺少 .csproj，尚未完成后端初始化');
+  if (config.selection?.auth !== 'rmdl-auth') return;
+  // 认证是锁定选型：共享包引用、三件套入口和自建实现的迹象都必须由门禁验证。
+  let authReferenced = false;
+  let program = '';
+  traverse(root, (file, rel) => {
+    if (file.endsWith('.csproj')) {
+      if (/RemMai[.]Rmdl[.]Auth/.test(fs.readFileSync(file, 'utf8'))) authReferenced = true;
+    } else if (/(?:^|\/)(?:Program|Startup)[.]cs$/.test(rel)) {
+      program += fs.readFileSync(file, 'utf8') + '\n';
+    }
+  }, root);
+  if (!authReferenced) err(errors, 'selection.auth=rmdl-auth 但后端未引用 RemMai.Rmdl.Auth；禁止自建认证');
+  for (const [needle, label] of [['AddRmdlAuth', 'AddRmdlAuth()'], ['MapRmdlAuthEndpoints', 'MapRmdlAuthEndpoints()'], ['UseRmdlSpaAuthGuard', 'UseRmdlSpaAuthGuard()']]) {
+    if (!program.includes(needle)) err(errors, `认证接入缺少 ${label}；按 docs/15 使用 RMDL Auth 契约`);
+  }
+  traverse(root, (file, rel) => {
+    if (!file.endsWith('.cs')) return;
+    const code = fs.readFileSync(file, 'utf8');
+    if (/\brmdl-auth-ok\b/.test(code)) return;
+    const hit = /\b(AddJwtBearer|JwtSecurityToken|SecurityTokenDescriptor|PasswordHasher)\b/.exec(code);
+    if (hit) err(errors, `${rel} 出现自建认证实现 ${hit[1]}；必须改用 RemMai.Rmdl.Auth（docs/15）`);
+  }, root);
 }
 /** Emit metadata once per build; never infer a revision from user-provided strings. */
 function buildVersion(root, release) {
@@ -378,6 +403,11 @@ async function init(root, operation) {
     const productionDatabase=backendLanguage==='none'?'none':await choose(rl,'生产数据库',[
       'postgresql — 默认推荐','mariadb — MariaDB','sqlite — 适合明确轻量单机产品',
     ]);
+    const auth=backendLanguage==='none'?'none':await choose(rl,'认证方式（MaiAuth 统一认证）',
+      backendLanguage==='dotnet'
+        ? ['rmdl-auth — 使用 RemMai.Rmdl.Auth（LocalRbac / AuthentikOauth，推荐）','none — 无登录（公开站点或暂不认证）']
+        : ['none — 当前 RMDL Auth 仅提供 .NET 实现（非 .NET 后端无法接入）']
+    );
     const deployment=backendLanguage==='none'
       ? frontendMode==='none'?'not-applicable':await choose(rl,'静态网页托管目标（不需要后端运行环境）',[
         'caddy-static — 自托管 Caddy','nginx-static — 自托管 Nginx',
@@ -392,7 +422,7 @@ async function init(root, operation) {
     const config={
       $schema:'./policy/rmdl-project.schema.json',standardVersion:VERSION,projectName,
       selection:{operation,productType,frontendMode,frontendFramework,backendLanguage,
-        orm:ormDefaults[backendLanguage],productionDatabase,deployment,migrationStrategy},
+        orm:ormDefaults[backendLanguage],productionDatabase,auth,deployment,migrationStrategy},
       fixed:{...FIXED},
       versioning:{source:'VERSION',buildId:'git-commit',frontendPlacement:frontendMode==='none'?'none':'changelog-page'},
       governance:{state:'draft',approvedBy:null,approvalReference:null,approvedAt:null},
