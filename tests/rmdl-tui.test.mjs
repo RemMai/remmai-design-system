@@ -150,6 +150,7 @@ test('fullscreen select renders the working directory footer', async () => {
     ],
     fullscreen: true,
     status: 'D:/RemMaiCodes/RemMai_Blog_V2',
+    content: ['  环境  Node.js v26'],
     input,
     output,
   });
@@ -158,6 +159,7 @@ test('fullscreen select renders the working directory footer', async () => {
   assert.match(text(), /技术选型/);
   assert.match(text(), /新建项目/);
   assert.match(text(), /D:\/RemMaiCodes\/RemMai_Blog_V2/);
+  assert.ok(text().indexOf('Node.js v26') < text().indexOf('新建项目'));
 });
 
 test('managed merge preserves user content and stays idempotent', () => {

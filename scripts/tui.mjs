@@ -133,32 +133,32 @@ function clipVisible(text, width) {
   return index < text.length ? `${out}\x1b[0m` : out;
 }
 
-/** 全屏布局：顶部标题与选项，倒数第二行操作提示，最底行显示目录。 */
-function drawFullscreen(output, {title, subtitle, options, index, footer, status}) {
+/** 全屏布局：顶部输出内容，底部选项，最底行提示与目录。 */
+function drawFullscreen(output, {title, subtitle, options, index, footer, status, content = []}) {
   const rows = Math.max(12, output.rows || 24);
   const columns = Math.max(40, output.columns || 80);
-  const capacity = Math.max(3, rows - 5);
+  const capacity = Math.max(3, rows - 7);
   const start = options.length > capacity
     ? Math.min(Math.max(0, index - Math.floor(capacity / 2)), options.length - capacity)
     : 0;
   const visible = options.slice(start, start + capacity);
+  const overflow = options.length > capacity;
+  const blockHeight = visible.length + (overflow ? 1 : 0);
+  const optionsTop = rows - 1 - blockHeight;
+  const separatorRow = optionsTop - 1;
+  const contentTop = 4;
+  const contentHeight = Math.max(0, separatorRow - contentTop);
+  let shownContent = content.length > contentHeight ? content.slice(-contentHeight) : content.slice();
+  if (content.length > contentHeight && shownContent.length) {
+    shownContent[0] = `${theme.dim('… ')}${shownContent[0]}`;
+  }
+
   const labelWidth = Math.max(...visible.map(option => visibleLength(option.label)), 1);
   const hintWidth = Math.max(...visible.map(option => visibleLength(option.hint ?? '')), 0);
   const lines = [];
   lines.push(`  ${theme.brand('◆ RMDL')} ${theme.muted('·')} ${theme.bold(title)}`);
   if (subtitle) lines.push(`    ${theme.muted(subtitle)}`);
   lines.push(`  ${theme.dim('─'.repeat(Math.min(46, columns - 4)))}`);
-  visible.forEach((option, at) => {
-    const absolute = start + at;
-    const number = String(absolute + 1);
-    const label = pad(option.label, labelWidth);
-    const hint = option.hint ? `  ${pad(option.hint, hintWidth)}` : '';
-    if (absolute === index) lines.push(theme.accent(`  ${number}  ${label}${hint}`));
-    else lines.push(`  ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
-  });
-  if (options.length > capacity) {
-    lines.push(`    ${theme.muted(`… ${start + 1}-${start + visible.length} / ${options.length}`)}`);
-  }
 
   const statusLabel = '  目录  ';
   const available = Math.max(8, columns - statusLabel.length - 2);
@@ -170,8 +170,22 @@ function drawFullscreen(output, {title, subtitle, options, index, footer, status
     if (row < 1 || row > rows) return;
     buffer += `\x1b[${row};1H${CLEAR_LINE}${clipVisible(text, columns)}`;
   };
-  lines.slice(0, rows - 2).forEach((line, at) => writeRow(at + 1, line));
-  for (let row = Math.min(lines.length, rows - 2) + 1; row <= rows - 2; row++) writeRow(row, '');
+  lines.forEach((line, at) => writeRow(at + 1, line));
+  for (let row = 0; row < contentHeight; row++) writeRow(contentTop + row, shownContent[row] ?? '');
+  if (separatorRow >= contentTop) writeRow(separatorRow, `  ${theme.dim('─'.repeat(Math.min(46, columns - 4)))}`);
+  visible.forEach((option, at) => {
+    const absolute = start + at;
+    const number = String(absolute + 1);
+    const label = pad(option.label, labelWidth);
+    const hint = option.hint ? `  ${pad(option.hint, hintWidth)}` : '';
+    const text = absolute === index
+      ? theme.accent(`  ${number}  ${label}${hint}`)
+      : `  ${theme.muted(number)}  ${label}${theme.muted(hint)}`;
+    writeRow(optionsTop + at, text);
+  });
+  if (overflow) {
+    writeRow(optionsTop + visible.length, `    ${theme.muted(`… ${start + 1}-${start + visible.length} / ${options.length}`)}`);
+  }
   writeRow(rows - 1, `  ${theme.muted(footer ?? '↑/↓ 选择 · Enter 确认 · 数字键直达 · Esc 返回')}`);
   writeRow(rows, `${statusLabel}${theme.muted(shown)}`);
   output.write(buffer);
@@ -189,6 +203,7 @@ export async function select({
   footer,
   fullscreen = false,
   status,
+  content = [],
   input = process.stdin,
   output = process.stdout,
 }) {
@@ -200,7 +215,7 @@ export async function select({
 
   const draw = () => {
     if (useFullscreen) {
-      drawFullscreen(output, { title, subtitle, options, index, footer, status });
+      drawFullscreen(output, { title, subtitle, options, index, footer, status, content });
       return;
     }
     const lines = frame({ title, subtitle, options, index, footer });
@@ -270,8 +285,7 @@ export async function select({
 /** 文本输入，默认值用方括号提示；空输入返回默认值。 */
 export async function ask(question, { defaultValue = '', input = process.stdin, output = process.stdout, fullscreen = false } = {}) {
   if (fullscreen && output.isTTY) {
-    const row = Math.max(1, (output.rows || 24) - 3);
-    output.write(`\x1b[${row};1H${CLEAR_LINE}`);
+    output.write(`\x1b[5;1H${CLEAR_LINE}`);
   }
   const rl = createInterface({ input, output, terminal: Boolean(output.isTTY) });
   try {

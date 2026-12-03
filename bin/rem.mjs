@@ -35,7 +35,7 @@ import {
   validateDefinition,
   validateSelection,
 } from '../scripts/project-selection.mjs';
-import { ask, canUseTui, enterFullscreen, error, info, leaveFullscreen, ok, select, theme } from '../scripts/tui.mjs';
+import { ask, canUseTui, enterFullscreen, info, leaveFullscreen, ok, select, theme } from '../scripts/tui.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageJson = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
@@ -131,44 +131,60 @@ const HELP = `${theme.brand('RMDL')} 标准脚手架 · ${packageJson.name}@${pa
 说明：Windows cmd.exe 自带 REM 注释命令，会吞掉 rem 指令；请用 PowerShell 或 Git Bash，
 或直接使用 remdl。`;
 
-function commandVersion(root) {
+function displayWidth(text) {
+  let width = 0;
+  for (const char of text.replace(/\x1b\[[0-9;]*m/g, '')) {
+    const code = char.codePointAt(0);
+    width += /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(char) ? 2 : 1;
+    if (code === 0x200b) width -= 1;
+  }
+  return width;
+}
+
+function field(label, value, width = 16) {
+  const padWidth = Math.max(1, width - displayWidth(label));
+  return `  ${theme.muted(label)}${' '.repeat(padWidth)}${value}`;
+}
+
+function commandVersion(root, emit = console.log) {
   const bundled = resolveStandardDir(packageRoot);
   const bundledMeta = bundled ? readStandardMeta(bundled) : { version: null, commit: null };
   const record = readRecord(root);
   const global = readGlobalAgent() ?? 'all';
-  console.log(`cli              ${packageJson.version}`);
-  console.log(`bundled standard ${bundledMeta.version ?? '未打包'}${bundledMeta.commit ? ` (${String(bundledMeta.commit).slice(0, 8)})` : ''}`);
-  console.log(`agent default    ${agentLabel(global)}  (${agentConfigPath()})`);
-  console.log(`project          ${root}`);
-  if (!record) console.log('project lock     未初始化');
-  else if (record.source === 'npm') console.log(`project lock     npm ${record.version ?? '-'} (${String(record.commit ?? '').slice(0, 8) || 'no commit'})`);
-  else console.log(`project lock     git ${record.requestedRef ?? '-'} (${String(record.commit ?? '').slice(0, 8)})`);
+  emit(field('CLI', packageJson.version));
+  emit(field('包内标准', `${bundledMeta.version ?? '未打包'}${bundledMeta.commit ? ` (${String(bundledMeta.commit).slice(0, 8)})` : ''}`));
+  emit(field('Agent 默认', agentLabel(global)));
+  emit(field('Agent 配置', agentConfigPath()));
+  emit(field('项目', root));
+  if (!record) emit(field('项目锁定', theme.muted('未初始化')));
+  else if (record.source === 'npm') emit(field('项目锁定', `npm ${record.version ?? '-'} (${String(record.commit ?? '').slice(0, 8) || 'no commit'})`));
+  else emit(field('项目锁定', `git ${record.requestedRef ?? '-'} (${String(record.commit ?? '').slice(0, 8)})`));
 }
 
-function commandDoctor(root) {
+function commandDoctor(root, emit = console.log) {
   const bundled = resolveStandardDir(packageRoot);
   const record = readRecord(root);
   const git = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true });
-  console.log(`node             ${process.versions.node}`);
-  console.log(`git              ${git.status === 0 ? git.stdout.trim() : '缺失（npm 模式不需要）'}`);
-  console.log(`bundled standard ${bundled ?? '缺失（当前只能走 --git 模式）'}`);
-  console.log(`agent default    ${agentLabel(readGlobalAgent() ?? 'all')}`);
-  console.log(`agent config     ${agentConfigPath()}`);
+  emit(field('Node.js', process.versions.node));
+  emit(field('Git', git.status === 0 ? git.stdout.trim() : theme.warn('缺失（npm 模式不需要）')));
+  emit(field('包内标准', bundled ?? theme.warn('缺失（当前只能走 --git 模式）')));
+  emit(field('Agent 默认', agentLabel(readGlobalAgent() ?? 'all')));
+  emit(field('Agent 配置', agentConfigPath()));
+  emit(field('项目', root));
   if (record) {
     const vendor = path.join(root, 'vendor/rmdl');
     const vendorMeta = fs.existsSync(vendor) ? readStandardMeta(vendor) : { version: null };
-    console.log(`project lock     ${record.source} ${record.version ?? record.requestedRef ?? '-'}`);
-    console.log(`vendor standard  ${vendorMeta.version ?? '缺失'}`);
+    emit(field('项目锁定', `${record.source} ${record.version ?? record.requestedRef ?? '-'}`));
+    emit(field('vendor 版本', vendorMeta.version ?? theme.warn('缺失')));
     if (record.version && vendorMeta.version && record.version !== vendorMeta.version) {
-      console.log('警告             项目锁定版本与 vendor/rmdl 实际版本不一致');
+      emit(`  ${theme.warn('!')} ${theme.warn('项目锁定版本与 vendor/rmdl 实际版本不一致')}`);
     }
   } else {
-    console.log('project lock     未初始化');
+    emit(field('项目锁定', theme.muted('未初始化')));
   }
-  console.log('提示             cmd.exe 的 REM 是内置注释命令，请在 PowerShell / Git Bash 使用 rem');
 }
 
-function runInit(root, agent, useGit, flags = new Map()) {
+function runInit(root, agent, useGit, flags = new Map(), emit = console.log) {
   const bundled = useGit ? null : resolveStandardDir(packageRoot);
   if (bundled) {
     const record = initFromStandard({
@@ -178,21 +194,21 @@ function runInit(root, agent, useGit, flags = new Map()) {
       packageName: packageJson.name,
       agent,
     });
-    console.log(`\n${theme.good('✓')} RMDL 标准已安装：${root}`);
-    console.log(`标准来源：npm ${record.version}`);
-    console.log(`Agent 规则：${agentLabel(agent)}`);
-    console.log(`锁定记录：${path.join(root, 'rmdl.bootstrap.json')}`);
+    emit(`  ${theme.good('✓')} RMDL 标准已安装：${root}`);
+    emit(field('标准来源', `npm ${record.version}`));
+    emit(field('Agent 规则', agentLabel(agent)));
+    emit(field('锁定记录', path.join(root, 'rmdl.bootstrap.json')));
     if (agent !== 'skip') {
       const host = agent === 'opencode' ? 'OpenCode' : agent === 'omp' ? 'omp' : 'omp 或 OpenCode';
-      console.log(`\n下一步：用 ${host} 打开该目录，让它按 RMDL 标准审计并锁定本项目选型。`);
+      emit(`  ${theme.muted('下一步')} 用 ${host} 打开该目录，让它按 RMDL 标准审计并锁定本项目选型。`);
     }
-    console.log('项目选型：直接运行 remdl →「技术选型」（TUI 向导），或 node vendor/rmdl/scripts/rmdl.mjs init new --root .');
-    console.log('校验安装：remdl check .');
+    emit(`  ${theme.muted('技术选型')} 在当前 TUI 选择「技术选型」生成 rmdl.project.json。`);
+    emit(`  ${theme.muted('校验安装')} 选择「检查项目」。`);
     return;
   }
   const script = bootstrapScript(null);
   if (!script) throw new Error('未找到 bootstrap.mjs，且包内没有 standard/ 快照；请重新安装 rem-ai-design');
-  console.log('未发现包内标准快照，转用 Git submodule 模式。');
+  emit('未发现包内标准快照，转用 Git submodule 模式。');
   runScript(script, ['--action', 'init', '--root', root, '--agent', agent,
     ...(flags.has('--ref') ? ['--ref', flags.get('--ref')] : []),
     ...(flags.has('--proxy') ? ['--proxy', flags.get('--proxy')] : []),
@@ -200,12 +216,12 @@ function runInit(root, agent, useGit, flags = new Map()) {
   ], process.cwd());
 }
 
-async function runUpdate(root, agent, flags) {
+async function runUpdate(root, agent, flags, emit = console.log) {
   const record = readRecord(root);
   if (record && record.source !== 'npm') {
     const script = bootstrapScript(root);
     if (!script) throw new Error('未找到 bootstrap.mjs，无法执行 Git 更新');
-    console.log('该项目使用 Git submodule 模式，转交 Git 更新流程。');
+    emit('该项目使用 Git submodule 模式，转交 Git 更新流程。');
     runScript(script, ['--action', 'update', '--root', root, '--agent', agent,
       ...(flags.has('--ref') ? ['--ref', flags.get('--ref')] : []),
       ...(flags.has('--proxy') ? ['--proxy', flags.get('--proxy')] : []),
@@ -231,26 +247,47 @@ async function runUpdate(root, agent, flags) {
   });
   const from = result.previous.version ?? '未记录';
   const to = result.next.version ?? '未记录';
-  console.log(`\n标准${from === to ? '已是目标版本' : '已更新'}：${from} → ${to}`);
-  console.log(`Agent 规则：${agentLabel(agent)}（已有 AGENTS.md 只刷新受管区块）`);
-  console.log(`项目：${root}`);
-  console.log('请查看 git diff，确认后提交业务仓库。');
+  emit(`  ${theme.good('✓')} 标准${from === to ? '已是目标版本' : '已更新'}：${from} → ${to}`);
+  emit(field('Agent 规则', `${agentLabel(agent)}（已有 AGENTS.md 只刷新受管区块）`));
+  emit(field('项目', root));
+  emit(`  ${theme.muted('下一步')} 查看 git diff，确认后提交业务仓库。`);
+}
+
+function checkInvocation(root, project) {
+  const script = bootstrapScript(root);
+  if (!script) throw new Error('未找到 bootstrap.mjs，无法执行检查');
+  return [script, ['--action', 'check', '--root', root, '--checks', project ? 'project' : 'standard']];
 }
 
 function runCheck(root, project = false) {
-  const script = bootstrapScript(root);
-  if (!script) throw new Error('未找到 bootstrap.mjs，无法执行检查');
-  const result = spawnSync(process.execPath,
-    [script, '--action', 'check', '--root', root, '--checks', project ? 'project' : 'standard'],
-    { stdio: 'inherit', cwd: process.cwd() });
+  const [script, args] = checkInvocation(root, project);
+  const result = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit', cwd: process.cwd() });
   return result.status ?? 1;
 }
 
-function runEnable(root, enabled) {
+function captureCheck(root, project = false) {
+  const [script, args] = checkInvocation(root, project);
+  const result = spawnSync(process.execPath, [script, ...args],
+    { encoding: 'utf8', windowsHide: true, cwd: process.cwd() });
+  return { status: result.status ?? 1, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+}
+
+function styleCheckRow(line) {
+  if (/\bFAIL\b/.test(line)) return theme.error(line);
+  if (/\bNOT RUN\b/.test(line)) return theme.warn(line);
+  if (/\bPASS\b/.test(line)) return theme.good(line);
+  return line;
+}
+
+function runEnable(root, enabled, emit = console.log) {
   const result = setEnabled(root, enabled);
-  console.log(result.enabled
-    ? `已启用 RMDL 绑定：${root}\n标记：${result.marker}`
-    : `已停用 RMDL 绑定：${root}\n标记已删除，标准与入口文件未改动。`);
+  if (result.enabled) {
+    emit(`  ${theme.good('✓')} 已启用 RMDL 绑定：${root}`);
+    emit(field('标记', result.marker));
+  } else {
+    emit(`  ${theme.good('✓')} 已停用 RMDL 绑定：${root}`);
+    emit(`  ${theme.muted('标记已删除，标准与入口文件未改动。')}`);
+  }
 }
 
 async function chooseAgent(current, ui = null) {
@@ -262,17 +299,12 @@ async function chooseAgent(current, ui = null) {
     options: AGENT_CHOICES,
     initial: at,
   };
-  const value = ui ? await ui.select(config) : await select(config);
-  if (!value) return null;
-  const file = writeGlobalAgent(value);
-  ok(`全局 Agent 规则：${agentLabel(value)}`);
-  info(`配置：${file}`);
-  return value;
+  return ui ? await ui.select(config) : await select(config);
 }
 
-function applyAgentToProject(root, agent) {
+function applyAgentToProject(root, agent, emit = console.log) {
   if (agent === 'skip') {
-    info('已选择跳过：不写入或修改任何 Agent 入口文件。');
+    emit(`  ${theme.muted('已选择跳过：不写入或修改任何 Agent 入口文件。')}`);
     return;
   }
   const standardDir = projectStandardDir(root);
@@ -285,7 +317,7 @@ function applyAgentToProject(root, agent) {
       updated: '已刷新受管区块',
       unchanged: '无变化',
     }[result.action] ?? result.action;
-    console.log(`  ${theme.good('✓')} ${result.file}：${message}`);
+    emit(`  ${theme.good('✓')} ${result.file}：${message}`);
   }
 }
 
@@ -331,12 +363,12 @@ async function commandAgent(positional, flags, interactive) {
   }
 }
 
-function createUi(fullscreen) {
+function createUi(fullscreen, view = { content: [] }) {
   const ui = {
     fullscreen,
     status: process.cwd(),
     select(config) {
-      return select({ fullscreen, ...config, status: config.status ?? ui.status });
+      return select({ fullscreen, content: view.content, ...config, status: config.status ?? ui.status });
     },
     ask(question, options = {}) {
       return ask(question, { fullscreen, ...options });
@@ -456,16 +488,30 @@ async function runApprovalWizard(root, ui) {
 
 async function interactiveMain() {
   const fullscreen = enterFullscreen();
-  const ui = createUi(fullscreen);
+  const view = { content: [] };
+  const ui = createUi(fullscreen, view);
   const onSignal = () => {
     leaveFullscreen();
     process.exit(130);
   };
   if (fullscreen) process.on('SIGINT', onSignal);
-  const pause = async (title) => {
-    if (!fullscreen) return;
-    await select({ title, options: [{ value: 'back', label: '返回主菜单' }], footer: 'Enter 继续' });
+
+  const runCaptured = async (task) => {
+    const lines = [];
+    const emit = (line = '') => lines.push(line);
+    let failed = false;
+    try {
+      await task(emit);
+    } catch (cause) {
+      failed = true;
+      const parts = String(cause.message).split(/\r?\n/);
+      lines.push(`  ${theme.error('×')} ${parts[0]}`);
+      for (const part of parts.slice(1)) lines.push(`    ${theme.error(part)}`);
+    }
+    view.content = lines.filter((line, at) => !(at === 0 && line === '')).slice(-400);
+    return !failed;
   };
+
   try {
     for (;;) {
       const current = resolveAgent();
@@ -488,39 +534,20 @@ async function interactiveMain() {
       });
       if (!action || action === 'quit') return;
 
-      let leftScreen = false;
-      let failure = null;
-      const leaveForOutput = () => {
-        if (fullscreen && !leftScreen) {
-          leaveFullscreen();
-          leftScreen = true;
-        }
-      };
-      const withOutput = async (task) => {
-        leaveForOutput();
-        let failed = false;
-        try {
-          await task();
-        } catch (cause) {
-          failed = true;
-          error(cause.message);
-        }
-        if (fullscreen) {
-          await pause(failed ? '操作未完成' : '操作完成');
-          enterFullscreen();
-          leftScreen = false;
-        }
-        return !failed;
-      };
-
       try {
         if (action === 'init') {
           const dir = await ui.ask('项目目录', { defaultValue: process.cwd() });
           const agent = await chooseAgent(current, ui);
           if (!agent) continue;
           const target = path.resolve(dir);
-          const installed = await withOutput(() => runInit(target, agent, false));
-          if (installed && fullscreen) {
+          const file = writeGlobalAgent(agent);
+          const installed = await runCaptured((emit) => {
+            emit(`  ${theme.good('✓')} Agent 规则：${agentLabel(agent)}`);
+            emit(field('Agent 配置', file));
+            emit('');
+            runInit(target, agent, false, new Map(), emit);
+          });
+          if (installed) {
             const next = await ui.select({
               title: '标准已安装',
               subtitle: target,
@@ -531,11 +558,18 @@ async function interactiveMain() {
               ],
             });
             if (next === 'selection') {
+              view.content = [field('项目', target), field('文件', path.join(target, 'rmdl.project.json'))];
               const result = await runSelectionWizard(target, ui);
               if (result) {
+                view.content = [
+                  `  ${theme.good('✓')} 选型草稿已生成`,
+                  field('项目', target),
+                  field('文件', result.destination),
+                  `  ${theme.muted('下一步')} 选择「审批选型」填写审核人与可追溯记录。`,
+                ];
                 await ui.select({
                   title: '选型草稿已生成',
-                  subtitle: `${result.destination} · 下一步：审批选型`,
+                  subtitle: target,
                   status: target,
                   options: [{ value: 'back', label: '返回主菜单' }],
                 });
@@ -546,15 +580,29 @@ async function interactiveMain() {
           const dir = await ui.ask('项目目录', { defaultValue: process.cwd() });
           const agent = await chooseAgent(current, ui);
           if (!agent) continue;
-          await withOutput(() => runUpdate(path.resolve(dir), agent, new Map()));
+          const target = path.resolve(dir);
+          const file = writeGlobalAgent(agent);
+          await runCaptured(async (emit) => {
+            emit(`  ${theme.good('✓')} Agent 规则：${agentLabel(agent)}`);
+            emit(field('Agent 配置', file));
+            emit('');
+            await runUpdate(target, agent, new Map(), emit);
+          });
         } else if (action === 'select') {
           const dir = await ui.ask('项目目录', { defaultValue: process.cwd() });
           const target = path.resolve(dir);
+          view.content = [field('项目', target), field('文件', path.join(target, 'rmdl.project.json'))];
           const result = await runSelectionWizard(target, ui);
           if (result) {
+            view.content = [
+              `  ${theme.good('✓')} 选型草稿已生成`,
+              field('项目', target),
+              field('文件', result.destination),
+              `  ${theme.muted('下一步')} 选择「审批选型」填写审核人与可追溯记录。`,
+            ];
             await ui.select({
               title: '选型草稿已生成',
-              subtitle: `${result.destination} · 下一步：审批选型`,
+              subtitle: target,
               status: target,
               options: [{ value: 'back', label: '返回主菜单' }],
             });
@@ -562,11 +610,20 @@ async function interactiveMain() {
         } else if (action === 'approve') {
           const dir = await ui.ask('项目目录', { defaultValue: process.cwd() });
           const target = path.resolve(dir);
+          view.content = [field('项目', target), field('文件', path.join(target, 'rmdl.project.json'))];
           const config = await runApprovalWizard(target, ui);
           if (config) {
+            view.content = [
+              `  ${theme.good('✓')} 选型已锁定`,
+              field('项目', target),
+              field('项目名', config.projectName),
+              field('审核人', config.governance.approvedBy),
+              field('审批记录', config.governance.approvalReference),
+              field('锁定时间', config.governance.approvedAt),
+            ];
             await ui.select({
               title: '选型已锁定',
-              subtitle: `${target} · ${config.projectName}`,
+              subtitle: target,
               status: target,
               options: [{ value: 'back', label: '返回主菜单' }],
             });
@@ -583,14 +640,29 @@ async function interactiveMain() {
           });
           if (!mode) continue;
           const target = path.resolve(dir);
-          await withOutput(() => {
-            const status = runCheck(target, mode === 'project');
-            if (status !== 0) error('检查存在失败项；修复后重试，不要关闭门禁。');
+          await runCaptured((emit) => {
+            emit(field('目标', target));
+            emit(field('范围', mode === 'project' ? '标准 + 工程检查' : '仅标准门禁'));
+            emit('');
+            const result = captureCheck(target, mode === 'project');
+            const rows = result.output.split(/\r?\n/).filter(row => row.trim());
+            if (!rows.length) emit(theme.muted('  检查没有输出。'));
+            for (const row of rows) emit(styleCheckRow(row));
+            emit('');
+            emit(result.status === 0
+              ? `  ${theme.good('✓')} 检查通过`
+              : `  ${theme.error('×')} 检查存在失败项；修复后重试，不要关闭门禁。`);
           });
         } else if (action === 'agent') {
           const agent = await chooseAgent(current, ui);
           if (!agent) continue;
-          await withOutput(() => applyAgentToProject(process.cwd(), agent));
+          const file = writeGlobalAgent(agent);
+          await runCaptured((emit) => {
+            emit(`  ${theme.good('✓')} Agent 规则：${agentLabel(agent)}`);
+            emit(field('配置', file));
+            emit('');
+            applyAgentToProject(process.cwd(), agent, emit);
+          });
         } else if (action === 'toggle') {
           const enabled = await ui.select({
             title: '项目绑定',
@@ -602,24 +674,18 @@ async function interactiveMain() {
           if (enabled === null) continue;
           const dir = await ui.ask('项目目录', { defaultValue: process.cwd() });
           const target = path.resolve(dir);
-          await withOutput(() => runEnable(target, enabled));
+          await runCaptured((emit) => runEnable(target, enabled, emit));
         } else if (action === 'version') {
-          await withOutput(() => commandVersion(process.cwd()));
+          await runCaptured((emit) => commandVersion(process.cwd(), emit));
         } else if (action === 'doctor') {
-          await withOutput(() => commandDoctor(process.cwd()));
+          await runCaptured((emit) => commandDoctor(process.cwd(), emit));
         }
       } catch (cause) {
-        failure = cause.message;
-      }
-      if (failure) {
-        if (fullscreen) {
-          leaveForOutput();
-          error(failure);
-          await pause('操作未完成');
-          enterFullscreen();
-        } else {
-          error(failure);
-        }
+        const parts = String(cause.message).split(/\r?\n/);
+        view.content = [
+          `  ${theme.error('×')} ${parts[0]}`,
+          ...parts.slice(1).map(part => `    ${theme.error(part)}`),
+        ];
       }
     }
   } finally {
@@ -627,7 +693,6 @@ async function interactiveMain() {
     leaveFullscreen();
   }
 }
-
 const [rawCommand = '', ...rest] = process.argv.slice(2);
 const command = rawCommand === '--version' || rawCommand === '-v' ? 'version'
   : rawCommand === '--help' || rawCommand === '-h' ? 'help'

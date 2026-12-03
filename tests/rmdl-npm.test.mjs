@@ -181,8 +181,8 @@ test('version and enable/disable work without Git submodules', () => {
   const expected = fs.readFileSync(path.join(repo, 'VERSION'), 'utf8').trim();
   const version = run(root, 'version');
   assert.equal(version.status, 0, version.output);
-  assert.match(version.output, new RegExp(`cli\\s+${expected.replaceAll('.', '\\.')}`));
-  assert.match(version.output, new RegExp(`project lock\\s+npm ${expected.replaceAll('.', '\\.')}`));
+  assert.match(version.output, new RegExp(`CLI\\s+${expected.replaceAll('.', '\\.')}`));
+  assert.match(version.output, new RegExp(`项目锁定\\s+npm ${expected.replaceAll('.', '\\.')}`));
 
   assert.equal(run(root, 'enable').status, 0);
   const marker = JSON.parse(fs.readFileSync(path.join(root, '.rmdl'), 'utf8'));

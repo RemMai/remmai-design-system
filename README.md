@@ -56,7 +56,7 @@ remdl doctor                 # 环境自检
 
 > **Windows 注意**：`cmd.exe` 自带 `REM` 注释命令，会静默吞掉 `rem` 指令。请用 PowerShell 或 Git Bash，或者直接敲 `remdl`。两个名字指向同一个入口。
 
-无参数运行 `remdl` 会打开全屏 TUI；管道、CI 或 `RMDL_NO_TUI=1` 时回退为文本帮助。菜单内可直接完成初始化、更新、**技术选型** 与 **审批选型**：选型向导用方向键/数字键逐项选择，生成的 `rmdl.project.json` 仍是 `draft`；审批向导要求填写真实审核人、可追溯记录并显式确认后才写入 `locked`。底部固定显示当前目录。`remdl agent <模式>` 把入口组合保存到本机配置（`RMDL_GLOBAL_DIR` / `~/.config/opencode/rmdl.config.json`），之后的 `init` / `update` 自动沿用；`--agent` 仍可临时覆盖。`remdl agent apply [目录]` 只同步入口、不装标准。
+无参数运行 `remdl` 会打开全屏 TUI；管道、CI 或 `RMDL_NO_TUI=1` 时回退为文本帮助。上方内容区显示操作结果（环境自检、版本、检查日志、安装记录），选项固定在底部，最底行显示当前目录。菜单内可直接完成初始化、更新、**技术选型** 与 **审批选型**：选型向导用方向键/数字键逐项选择，生成的 `rmdl.project.json` 仍是 `draft`；审批向导要求填写真实审核人、可追溯记录并显式确认后才写入 `locked`。`remdl agent <模式>` 把入口组合保存到本机配置（`RMDL_GLOBAL_DIR` / `~/.config/opencode/rmdl.config.json`），之后的 `init` / `update` 自动沿用；`--agent` 仍可临时覆盖。`remdl agent apply [目录]` 只同步入口、不装标准。
 
 `init` 接受空目录或已有 `AGENTS.md` / `.omp/AGENTS.md` / `opencode.json` 的目录（其他文件会阻止安装）。已有 `AGENTS.md` **不会被覆盖**：RMDL 规则写入带标记的受管区块，用户内容保留在区块外；再次更新只刷新该区块。多个 `AGENTS.md` 可同时存在（全局、项目根、子目录），Agent 按层级加载。检测到 `vendor/rmdl` 被本地修改时 `update` 会拒绝覆盖，确认放弃改动后加 `--force`。锁定的版本与 commit 记录在项目的 `rmdl.bootstrap.json`，与全局 CLI 版本解耦。
 
