@@ -310,3 +310,39 @@ test('version generation fails without a Git HEAD',()=>{
   assert.notEqual(r.status,0);
   assert.equal(r.stdout,'');
 });
+test('native interactive tags are blocked in business UI',()=>{
+  const {root,web}=fixture();
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
+    "import {AppPage} from '@remmai/rmdl-ui'; import {Button} from '@heroui/react'; export default function Page(){return <AppPage><button>Save</button></AppPage>}");
+  assert.match(run(root).stderr,/原生 <button>/);
+});
+test('interactive page without HeroUI primitives is blocked',()=>{
+  const {root,web}=fixture();
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
+    "import {AppPage} from '@remmai/rmdl-ui'; export default function Page(){return <AppPage><div onClick={() => {}}>Save</div></AppPage>}");
+  assert.match(run(root).stderr,/疑似手搓交互控件/);
+});
+test('page using HeroUI primitives passes the UI audit',()=>{
+  const {root,web}=fixture();
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
+    "import {AppPage} from '@remmai/rmdl-ui'; import {Button, Input} from '@heroui/react'; export default function Page(){return <AppPage><Input onChange={() => {}} /><Button>Save</Button></AppPage>}");
+  assert.equal(run(root).status,0);
+});
+test('HeroUI subpath imports are blocked',()=>{
+  const {root,web}=fixture();
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
+    "import {AppPage} from '@remmai/rmdl-ui'; import {Button} from '@heroui/button'; export default function Page(){return <AppPage><Button>Save</Button></AppPage>}");
+  assert.match(run(root).stderr,/禁止 HeroUI 子包/);
+});
+test('golden example passes the UI audit',()=>{
+  const {root,web}=fixture();
+  const example=fs.readFileSync(path.join(here,'../templates/project/examples/admin-list-page.tsx'),'utf8');
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),example);
+  assert.equal(run(root).status,0);
+});
+test('documented native-control exemption is honored',()=>{
+  const {root,web}=fixture();
+  fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
+    "// rmdl-native-ok: third-party payment widget owns this node\nimport {AppPage} from '@remmai/rmdl-ui'; import {Button} from '@heroui/react'; export default function Page(){return <AppPage><button>Pay</button></AppPage>}");
+  assert.equal(run(root).status,0);
+});

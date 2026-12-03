@@ -232,6 +232,29 @@ function checkWeb(root, config, errors) {
     const isPage = /(^|\/)app\/(?:.*\/)?page\.tsx$/.test(rel) || /(^|\/)(?:pages|routes)\/.+\.tsx$/.test(rel);
     if (isPage && !code.includes('@remmai/rmdl-ui')) err(errors, `${rel} 页面必须直接导入统一 UI 核心包，防止独立造页`);
     if (isPage && !/<AppPage(?:\s|>)/.test(code)) err(errors, `${rel} 页面必须使用统一的 <AppPage> 页面容器`);
+    // UI 使用审计：原生控件与手搓交互会绕过 HeroUI，必须在业务侧被拦截，而不是只靠提示词。
+    // 特殊场景（例如第三方集成必须保留原生节点）在文件内写 rmdl-native-ok 注释即可显式豁免。
+    const nativeAllowed = /\brmdl-native-ok\b/.test(code);
+    if (/\.(?:tsx|jsx)$/.test(file) && !nativeAllowed) {
+      for (const match of code.matchAll(/<(button|table|select|textarea|input)\b([^>]*)>/g)) {
+        const tag = match[1];
+        if (tag === 'input' && /type\s*=\s*["']hidden["']/.test(match[2])) continue;
+        const line = code.slice(0, match.index).split(/\r?\n/).length;
+        err(errors, `${rel}:${line} 原生 <${tag}> 必须改用 HeroUI 组件（Button/Table/Select/TextArea/Input）；特殊场景需加 rmdl-native-ok 注释并说明原因`);
+      }
+    }
+    if (isPage) {
+      const hasInteraction = /\bon(?:Click|Change|Submit|Input|Press)\s*=/.test(code);
+      const usesHero = /from\s+["']@heroui\/react["']/.test(code);
+      const usesRmdlInteractive = /import\s*\{[^}]*\b(?:AppButton|AppShell)\b[^}]*\}\s*from\s*["']@remmai\/rmdl-ui["']/.test(code);
+      if (hasInteraction && !usesHero && !usesRmdlInteractive) {
+        err(errors, `${rel} 页面存在交互逻辑但未使用 HeroUI/AppButton 组件，疑似手搓交互控件`);
+      }
+    }
+    if (/\.(?:tsx|jsx)$/.test(file)) {
+      const heroSubpath = /from\s+["']@heroui\/(?!react["']|styles["'])[^"']+["']/.exec(code);
+      if (heroSubpath) err(errors, `${rel} 必须从 @heroui/react 导入组件，禁止 HeroUI 子包 ${heroSubpath[0]}`);
+    }
   };
   traverse(src, scanFile, root);
   traverse(path.join(root, 'packages/ui/src'), scanFile, root);
