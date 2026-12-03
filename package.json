@@ -1,6 +1,6 @@
 {
   "name": "rem-ai-design",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "RMDL — RemMai Design Language standard, agent entrypoints and scaffolding CLI",
   "type": "module",
   "bin": {
