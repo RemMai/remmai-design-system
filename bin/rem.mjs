@@ -163,11 +163,16 @@ function commandVersion(root, emit = console.log) {
 
 function commandDoctor(root, emit = console.log) {
   const bundled = resolveStandardDir(packageRoot);
+  const bundledMeta = bundled ? readStandardMeta(bundled) : { version: null, commit: null };
   const record = readRecord(root);
   const git = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true });
+  emit(field('CLI', packageJson.version));
   emit(field('Node.js', process.versions.node));
   emit(field('Git', git.status === 0 ? git.stdout.trim() : theme.warn('缺失（npm 模式不需要）')));
-  emit(field('包内标准', bundled ?? theme.warn('缺失（当前只能走 --git 模式）')));
+  emit(field('包内标准', bundled
+    ? `${bundledMeta.version ?? '未打包'}${bundledMeta.commit ? ` (${String(bundledMeta.commit).slice(0, 8)})` : ''}`
+    : theme.warn('缺失（当前只能走 --git 模式）')));
+  if (bundled) emit(field('标准目录', bundled));
   emit(field('Agent 默认', agentLabel(readGlobalAgent() ?? 'all')));
   emit(field('Agent 配置', agentConfigPath()));
   emit(field('项目', root));
