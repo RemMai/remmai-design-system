@@ -20,7 +20,8 @@ function fixture() {
   fs.writeFileSync(path.join(root,'CHANGELOG.md'),'# Changelog\n\n## [1.1.3] - 2026-11-16\n\n- Fixture release.\n');
   fs.writeFileSync(path.join(root,'global.json'),JSON.stringify({sdk:{version:'11.0.100',allowPrerelease:false,rollForward:'disable'}}));
   fs.mkdirSync(path.join(root,'backend'),{recursive:true});
-  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>');
+  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="..\\vendor\\rmdl\\packages\\dotnet\\RemMai.Rmdl.Auth\\RemMai.Rmdl.Auth.csproj" /></ItemGroup></Project>');
+  fs.writeFileSync(path.join(root,'backend/Program.cs'),'var builder = WebApplication.CreateBuilder(args); builder.Services.AddRmdlAuth(builder.Configuration); var app = builder.Build(); app.MapRmdlAuthEndpoints(); app.UseRmdlSpaAuthGuard(); app.Run();');
   const web=path.join(root,'apps/web');
   fs.mkdirSync(path.join(web,'src/app/users'), {recursive:true});
   fs.writeFileSync(path.join(root,'package-lock.json'),JSON.stringify({name:'rmdl-fixture',lockfileVersion:3,packages:{}}));
@@ -95,6 +96,7 @@ test('static-html tool validates token stylesheet without requiring a JS toolcha
   manifest.selection.frontendMode='static-html';
   manifest.selection.frontendFramework='none';
   manifest.selection.backendLanguage='none';
+  manifest.selection.auth='none';
   manifest.selection.orm='none';
   manifest.selection.productionDatabase='none';
   manifest.selection.deployment='oss-static';
@@ -111,6 +113,7 @@ test('static-html requires the RMDL token stylesheet reference',()=>{
   manifest.selection.frontendMode='static-html';
   manifest.selection.frontendFramework='none';
   manifest.selection.backendLanguage='none';
+  manifest.selection.auth='none';
   manifest.selection.orm='none';
   manifest.selection.productionDatabase='none';
   manifest.selection.deployment='oss-static';
@@ -191,6 +194,7 @@ test('npm-incompatible workspace protocol is blocked',()=>{
 test('backend-free web project must select static hosting',()=>{
   const {root,manifest}=fixture();
   manifest.selection.backendLanguage='none';
+  manifest.selection.auth='none';
   manifest.selection.orm='none';
   manifest.selection.productionDatabase='none';
   manifest.selection.deployment='docker';
@@ -260,10 +264,10 @@ test('old .NET target and SDK are blocked',()=>{
 });
 test('central .NET 11 target and platform target are supported',()=>{
   const {root}=fixture();
-  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project Sdk="Microsoft.NET.Sdk.Web"/>');
+  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup><ProjectReference Include="RemMai.Rmdl.Auth.csproj" /></ItemGroup></Project>');
   fs.writeFileSync(path.join(root,'Directory.Build.props'),'<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>');
   assert.equal(run(root).status,0);
-  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework></PropertyGroup></Project>');
+  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project><PropertyGroup><TargetFramework>net11.0-windows</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="RemMai.Rmdl.Auth.csproj" /></ItemGroup></Project>');
   assert.equal(run(root).status,0);
 });
 test('preview SDK and floating SDK policy are rejected',()=>{
@@ -345,4 +349,32 @@ test('documented native-control exemption is honored',()=>{
   fs.writeFileSync(path.join(web,'src/app/users/page.tsx'),
     "// rmdl-native-ok: third-party payment widget owns this node\nimport {AppPage} from '@remmai/rmdl-ui'; import {Button} from '@heroui/react'; export default function Page(){return <AppPage><button>Pay</button></AppPage>}");
   assert.equal(run(root).status,0);
+});
+test('selection must declare auth',()=>{
+  const {root,manifest}=fixture();
+  delete manifest.selection.auth;
+  fs.writeFileSync(path.join(root,'rmdl.project.json'),JSON.stringify(manifest));
+  assert.match(run(root).stderr,/selection.auth/);
+});
+test('rmdl-auth is rejected on non-dotnet backends',()=>{
+  const {root,manifest}=fixture();
+  manifest.selection.backendLanguage='node';
+  manifest.selection.orm='drizzle';
+  fs.writeFileSync(path.join(root,'rmdl.project.json'),JSON.stringify(manifest));
+  assert.match(run(root).stderr,/仅提供 .NET 实现/);
+});
+test('dotnet auth must reference the shared RMDL Auth package',()=>{
+  const {root}=fixture();
+  fs.writeFileSync(path.join(root,'backend/App.csproj'),'<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>');
+  assert.match(run(root).stderr,/未引用 RemMai.Rmdl.Auth/);
+});
+test('hand-rolled JWT is blocked when RMDL Auth is selected',()=>{
+  const {root}=fixture();
+  fs.writeFileSync(path.join(root,'backend/Jwt.cs'),'var token = new JwtSecurityToken();');
+  assert.match(run(root).stderr,/自建认证实现/);
+});
+test('RMDL Auth must register the SPA guard',()=>{
+  const {root}=fixture();
+  fs.writeFileSync(path.join(root,'backend/Program.cs'),'var builder = WebApplication.CreateBuilder(args); builder.Services.AddRmdlAuth(builder.Configuration); var app = builder.Build(); app.MapRmdlAuthEndpoints(); app.Run();');
+  assert.match(run(root).stderr,/UseRmdlSpaAuthGuard/);
 });

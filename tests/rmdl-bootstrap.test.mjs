@@ -346,7 +346,7 @@ test('a passing project check exits zero and does not modify the working tree', 
   fs.writeFileSync(path.join(destination, 'rmdl.project.json'), JSON.stringify({
     standardVersion: '0.3.0', projectName: 'Fixture',
     selection: {operation: 'new', productType: 'service', frontendMode: 'none', frontendFramework: 'none',
-      backendLanguage: 'dotnet', orm: 'freesql', productionDatabase: 'sqlite', deployment: 'docker', migrationStrategy: 'not-applicable'},
+      backendLanguage: 'dotnet', orm: 'freesql', productionDatabase: 'sqlite', deployment: 'docker', migrationStrategy: 'not-applicable', auth: 'none'},
     fixed: {webFramework: 'react', language: 'typescript-strict', runtime: 'node', packageManager: 'npm',
       uiLibrary: 'heroui-v3', cssEngine: 'tailwind-v4', iconSet: 'lucide', designSystem: 'rmdl-core',
       sharedUiPackage: '@remmai/rmdl-ui', uiVersion: '0.3.0', dotnetTarget: 'net11.0'},

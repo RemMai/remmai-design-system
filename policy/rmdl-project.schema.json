@@ -11,7 +11,7 @@
     "selection": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["operation", "productType", "frontendMode", "frontendFramework", "backendLanguage", "orm", "productionDatabase", "deployment", "migrationStrategy"],
+      "required": ["operation", "productType", "frontendMode", "frontendFramework", "backendLanguage", "orm", "productionDatabase", "deployment", "migrationStrategy", "auth"],
       "properties": {
         "operation": {"enum": ["new", "refactor"]},
         "productType": {"enum": ["admin", "data", "portal", "game", "content", "tool", "service"]},
@@ -21,7 +21,8 @@
         "orm": {"enum": ["freesql", "efcore", "hibernate", "sqlalchemy", "drizzle", "none"]},
         "productionDatabase": {"enum": ["postgresql", "mariadb", "sqlite", "none"]},
         "deployment": {"enum": ["docker", "linux", "windows", "hybrid", "caddy-static", "nginx-static", "cloudflare-pages", "oss-static", "not-applicable"]},
-        "migrationStrategy": {"enum": ["not-applicable", "incremental", "rewrite"]}
+        "migrationStrategy": {"enum": ["not-applicable", "incremental", "rewrite"]},
+        "auth": {"enum": ["rmdl-auth", "none"]}
       }
     },
     "fixed": {
