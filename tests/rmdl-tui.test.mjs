@@ -59,8 +59,13 @@ test('select moves with arrow keys and returns the chosen value', async () => {
   input.emit('keypress', '\r', {name: 'return'});
   assert.equal(await pending, 'omp');
   assert.match(text(), /Agent 规则/);
-  assert.match(text(), /❯/);
+  assert.doesNotMatch(text(), /❯/);
   assert.match(text(), /仅 omp/);
+  const plain = text().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const optionLines = plain.split('\n').filter(line => /^\s*\d+\s/.test(line));
+  const selected = optionLines.filter(line => line.includes('仅 omp')).at(-1);
+  const other = optionLines.filter(line => line.includes('omp + OpenCode')).at(-1);
+  assert.equal(selected.indexOf('仅 omp'), other.indexOf('omp + OpenCode'));
 });
 
 test('select supports number shortcuts and Escape cancellation', async () => {

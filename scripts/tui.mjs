@@ -31,7 +31,6 @@ export const theme = {
   muted: text => paint('90', text),
   bold: text => paint('1', text),
   dim: text => paint('2', text),
-  row: text => paint('48;5;236;97', text),
   pointer: text => paint('1;36', text),
 };
 
@@ -108,11 +107,8 @@ function frame({ title, subtitle, options, index, footer }) {
     const number = String(at + 1);
     const label = pad(option.label, labelWidth);
     const hint = option.hint ? `  ${pad(option.hint, hintWidth)}` : '';
-    if (at === index) {
-      lines.push(`  ${theme.row(` ❯ ${number}  ${label}${hint} `)}`);
-    } else {
-      lines.push(`    ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
-    }
+    if (at === index) lines.push(theme.accent(`  ${number}  ${label}${hint}`));
+    else lines.push(`  ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
   });
   lines.push(`  ${theme.dim('─'.repeat(46))}`);
   lines.push(`  ${theme.muted(footer ?? '↑/↓ 选择 · Enter 确认 · 数字键直达 · Esc 退出')}`);
@@ -157,8 +153,8 @@ function drawFullscreen(output, {title, subtitle, options, index, footer, status
     const number = String(absolute + 1);
     const label = pad(option.label, labelWidth);
     const hint = option.hint ? `  ${pad(option.hint, hintWidth)}` : '';
-    if (absolute === index) lines.push(`  ${theme.row(` ❯ ${number}  ${label}${hint} `)}`);
-    else lines.push(`    ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
+    if (absolute === index) lines.push(theme.accent(`  ${number}  ${label}${hint}`));
+    else lines.push(`  ${theme.muted(number)}  ${label}${theme.muted(hint)}`);
   });
   if (options.length > capacity) {
     lines.push(`    ${theme.muted(`… ${start + 1}-${start + visible.length} / ${options.length}`)}`);
