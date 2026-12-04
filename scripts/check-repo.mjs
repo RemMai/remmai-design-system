@@ -12,6 +12,9 @@ const required = [
   'policy/session-baseline.md', 'opencode.json', 'templates/project/opencode.json',
   '.omp/AGENTS.md', 'templates/project/.omp/AGENTS.md',
   'docs/16-产品版本与构建标识.md',
+  'docs/17-最小改动与反过度工程.md',
+  'scripts/check-minimal-diff.mjs',
+  'tests/rmdl-minimal.test.mjs',
   'scripts/bootstrap.mjs', 'rmdl.cmd', 'tests/rmdl-bootstrap.test.mjs',
   'package.json', 'VERSION', 'bin/rem.mjs', 'scripts/npm-mode.mjs',
   'scripts/prepack.mjs', 'tests/rmdl-npm.test.mjs',
@@ -33,6 +36,18 @@ if (pkg) {
     if (!Array.isArray(pkg.files) || !pkg.files.includes(file)) problems.push(`package.json: files must ship ${file}`);
   }
   if (!Array.isArray(pkg.files) || !pkg.files.includes('standard/')) problems.push('package.json: files must ship the standard/ snapshot');
+  if (!String(pkg.scripts?.['check:diff'] ?? '').includes('check-minimal-diff.mjs')) problems.push('package.json: check:diff must run scripts/check-minimal-diff.mjs');
+  if (!String(pkg.scripts?.test ?? '').includes('rmdl-minimal.test.mjs')) problems.push('package.json: test must include tests/rmdl-minimal.test.mjs');
+}
+for (const [file, needle] of [
+  ['AGENTS.md', 'docs/17-最小改动与反过度工程.md'],
+  ['policy/session-baseline.md', 'check-minimal-diff.mjs'],
+  ['templates/project/AGENTS.md', 'check-minimal-diff.mjs'],
+  ['docs/17-最小改动与反过度工程.md', 'check-minimal-diff.mjs'],
+]) {
+  try {
+    if (!fs.readFileSync(path.join(root, file), 'utf8').includes(needle)) problems.push(`${file}: missing minimal-change policy reference (${needle})`);
+  } catch (e) { problems.push(`${file}: ${e.message}`); }
 }
 for (const [file, baseline] of [['opencode.json', 'policy/session-baseline.md'], ['templates/project/opencode.json', 'vendor/rmdl/policy/session-baseline.md']]) {
   try {

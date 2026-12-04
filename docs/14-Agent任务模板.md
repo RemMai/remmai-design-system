@@ -63,3 +63,12 @@
 4. 文案边界：只允许操作按钮文本（简明动词 ≤4 字）、输入框 placeholder、复杂字段右侧小问号 Tooltip。严禁为了凑版面堆叠大段文字。
 5. 交付验收：写完必须在项目根目录运行 `node vendor/rmdl/scripts/rmdl.mjs check --root .` 确保静态门禁全绿，并使用 Node.js + npm 通过本地 typecheck 与 build。
 ```
+
+## 通用追加约束（所有模板）
+
+无论使用哪个模板，派发任务时都追加：
+
+1. 只改任务点名的文件与行为；发现跨范围需求先报告，不顺手重构。
+2. 复用现有实现和已批准组件；未要求的新依赖、新文件、投机抽象、整文件重写默认禁止。
+3. 交付前运行 `node vendor/rmdl/scripts/check-minimal-diff.mjs --working`，报告实际信号；高严重度信号必须撤回或取得所有者豁免。
+4. 不得降低阈值、扩大 `ignore`、删除检查或修改规则来让任务通过；完整规则见 `vendor/rmdl/docs/17-最小改动与反过度工程.md`。

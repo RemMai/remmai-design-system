@@ -67,6 +67,9 @@ jobs:
       - name: Guard tests
         run: node --test tests/rmdl-guard.test.mjs
 
+      - name: Minimal-diff guard tests
+        run: node --test tests/rmdl-minimal.test.mjs
+
       - name: Bootstrap (git mode) tests
         run: node --test tests/rmdl-bootstrap.test.mjs
 

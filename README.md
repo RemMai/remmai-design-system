@@ -6,7 +6,7 @@
 
 ## 从哪里开始
 
-> **完整顺序目录**：见 [00 文档目录与阅读顺序](docs/00-文档目录与阅读顺序.md)。`docs/01` 至 `docs/16` 全部存在，下方仅是按实际任务筛选的入口，不代表中间缺章。
+> **完整顺序目录**：见 [00 文档目录与阅读顺序](docs/00-文档目录与阅读顺序.md)。`docs/01` 至 `docs/17` 全部存在，下方仅是按实际任务筛选的入口，不代表中间缺章。
 
 1. **创建 GitHub 私有仓库并上传**：[09 GitHub 私有仓库初始化](docs/09-GitHub私有仓库初始化.md)
 2. **让 omp / OpenCode 读取相同规则**：[06 跨 Agent 统一接入](docs/06-跨Agent统一接入.md)
@@ -17,8 +17,9 @@
 7. **检查 UI 是否真正一致**：[11 视觉与工程验收](docs/11-视觉与工程验收.md)
 8. **把任务交给 AI 落地**：[14 Agent 任务模板](docs/14-Agent任务模板.md)
 9. **.NET 11、产品 Version 与 Git 标号**：[16 产品版本与构建标识](docs/16-产品版本与构建标识.md)。前端展示优先级：Footer > Menu 底部 > Header 右侧 > 更新日志菜单页。OpenCode 跨会话加载见 [06](docs/06-跨Agent统一接入.md)。
+10. **防止 AI 生成垃圾代码**：[17 最小改动与反过度工程](docs/17-最小改动与反过度工程.md)。交付前运行 `npm run check:diff`，高严重度信号必须撤回或取得所有者豁免。
 
-## 完整文档目录（01–16，按编号）
+## 完整文档目录（01–17，按编号）
 
 | 编号 | 文档 | 重点 |
 |---|---|---|
@@ -38,6 +39,7 @@
 | 14 | [Agent任务模板](docs/14-Agent任务模板.md) | 给不同 Agent 直接使用的任务模板 |
 | 15 | [后端权限与Authentik双模标准](docs/15-后端权限与Authentik双模标准.md) | 自管RBAC与Authentik OAuth双模权限体系与对接契约 |
 | 16 | [产品版本与构建标识](docs/16-产品版本与构建标识.md) | .NET 11、VERSION + Git commit、前后端构建绑定与展示 |
+| 17 | [最小改动与反过度工程](docs/17-最小改动与反过度工程.md) | 只改要求范围、复用优先、垃圾代码禁止清单与 diff 门禁 |
 
 ## npm 全局安装（日常使用推荐）
 
@@ -88,6 +90,8 @@ git tag v0.4.1 && git push origin main --tags
 - `packages/tokens`、`packages/ui`：v0.3 留存的基础源码骨架；**尚未达到正式可发布的完整组件包标准**。
 - `scripts/rmdl.mjs`：继承 v0.3 版本契约并增补当前规则的业务选型/静态门禁 CLI。业务项目使用 `init/approve/check/audit/version`；**不要在规范主仓库执行 `check`**。
 - `scripts/check-repo.mjs`：RMDL 主仓库自身校验；`.github/workflows/rmdl-repo.yml` 调用它。
+- `docs/17-最小改动与反过度工程.md`：最小改动红线、垃圾代码禁止清单与分级处置。
+- `scripts/check-minimal-diff.mjs`：零依赖 diff 检查器；`npm run check:diff` 报告过度工程信号，`--enforce` 才按阈值失败。
 - `templates/project/`：业务仓库接入示例，不会在主仓库作为 CI 执行。
 
 ### 不可绕过的决策
@@ -95,6 +99,8 @@ git tag v0.4.1 && git push origin main --tags
 **owner = 你本人**。设计或技术栈决策不能由 Agent 推定为已批准。初始化/全局重构时先出选型表；现有业务项目按其 `rmdl.project.json` 锁定；公共组件必须经过提案 → 去业务化 → 展示与测试 → 你认可 → 版本发布的流程。
 
 **前端统一原则**：工程化前端使用 React / TypeScript / Node.js + npm / HeroUI v3 / Tailwind v4 / Lucide / RMDL Tokens；Node.js 采用受支持的 LTS 并锁定版本，提交 `package-lock.json`，CI 使用 `npm ci`，不再使用 Bun。轻量 Tool 可经选型使用原生 HTML/CSS/JS 直接静态托管。两种模式共用 RMDL 视觉契约和 Tokens，不允许另建风格体系；工程化构建产物也可部署 OSS。既有项目迁移见 [ADR-0001](docs/decisions/ADR-0001-nodejs-npm.md)。
+
+**最小改动**：只改任务点名的文件和行为；复用优先；未要求的新依赖、新文件、投机抽象、整文件重写和演讲式注释默认禁止。详见 [17 最小改动与反过度工程](docs/17-最小改动与反过度工程.md)。
 
 ## 当前能力边界（不要让 AI 虚报完成）
 
@@ -121,7 +127,7 @@ git remote add origin https://github.com/<YOUR_GITHUB_OWNER>/remmai-design-syste
 git push -u origin main
 ```
 
-先运行 `node scripts/check-repo.mjs` 和 `node --test tests/rmdl-guard.test.mjs` 验证结构；**不要在规范主仓库运行 `node scripts/rmdl.mjs check`**，该命令检查的是业务项目。
+先运行 `node scripts/check-repo.mjs`、`node --test tests/rmdl-guard.test.mjs` 和 `node --test tests/rmdl-minimal.test.mjs` 验证结构；**不要在规范主仓库运行 `node scripts/rmdl.mjs check`**，该命令检查的是业务项目。
 
 具体说明、密钥处理、GitHub Free 私有仓库保护限制、克隆方式：[09](docs/09-GitHub私有仓库初始化.md)。
 

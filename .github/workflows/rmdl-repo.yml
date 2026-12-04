@@ -9,12 +9,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Check central repository and component registry
         run: node scripts/check-repo.mjs
+      - name: Verify minimal-diff guard
+        run: node --test tests/rmdl-minimal.test.mjs
+      - name: Report over-engineering signals
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-minimal-diff.mjs --base "${{ github.event.pull_request.base.sha }}"
       - name: Verify business policy guard tests
         run: node --test tests/rmdl-guard.test.mjs
       - name: Verify standard initialization and update workflows
