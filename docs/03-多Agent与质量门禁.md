@@ -29,6 +29,7 @@
 - 业务仓库执行 `node vendor/rmdl/scripts/rmdl.mjs check --root .`（规范主仓库内为 `node scripts/rmdl.mjs check`）；应用实际脚手架配置完成后，在 npm 锁文件所在工作区追加 `npm ci`、Typecheck、Lint、Test、Build 与 Playwright Visual Regression，脚本统一使用 `npm run <脚本名>`。
 - 无法运行的检查报告为 NOT RUN，不能记为 PASS。
 - 每个交付前运行 `node scripts/check-minimal-diff.mjs --working`（业务仓库用 `vendor/rmdl` 路径），报告实际信号；不得通过降低阈值、扩大 `ignore` 或删除检查来过关。高严重度信号按 `docs/17` 撤回或取得所有者豁免。
+- 涉及动效、异步操作或浮层的交付，按 `docs/18` 验证可打断、`prefers-reduced-motion`、取消/撤销、加载阈值与焦点归还；截图不能证明可打断性，未执行记 NOT RUN。
 - 严禁 `|| true`、跳过失败用例、删除断言、无审查更新截图基线、禁用 lint 规则来使 CI 变绿。
 
 ## 4. Agent 违反规范时如何处理

@@ -72,3 +72,4 @@
 2. 复用现有实现和已批准组件；未要求的新依赖、新文件、投机抽象、整文件重写默认禁止。
 3. 交付前运行 `node vendor/rmdl/scripts/check-minimal-diff.mjs --working`，报告实际信号；高严重度信号必须撤回或取得所有者豁免。
 4. 不得降低阈值、扩大 `ignore`、删除检查或修改规则来让任务通过；完整规则见 `vendor/rmdl/docs/17-最小改动与反过度工程.md`。
+5. 动效必须可被点击/键盘/滚动/拖拽/路由变化打断，只动 `transform`/`opacity`，响应 `prefers-reduced-motion`；异步操作有取消/重试/回滚，可逆操作用 Undo，浮层关闭归还焦点。验收见 `vendor/rmdl/docs/18-人性化交互与操作Skills.md`。

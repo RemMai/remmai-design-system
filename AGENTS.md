@@ -37,6 +37,7 @@
 9. **Admin 视口与独立滚动标准**：管理后台视口必须高度稳定（`100vh; overflow: hidden`）。顶部 Header 与左侧 Menu 严禁跟随页面滚动；右侧 Header 下方的 Content 内容区在高度溢出时独立滚动（`overflow-y: auto`）；用户信息（头像/昵称/退出）必须强制吸附沉底在左侧 Menu 最下方。
 10. **.NET 与产品版本**：.NET 应用基线为 **11 / net11.0**，精确 SDK 由 `global.json` 锁定。前后端统一读取根 `VERSION`，后端另携带构建时真实完整 Git commit；版本展示优先级 **Footer > Menu 底部 > Header 右侧 > 更新日志菜单页**。遵守 `docs/16-产品版本与构建标识.md`，不将产品版本与规范/组件版本混淆。
 11. **最小改动与反过度工程**：只改任务明确要求的文件与行为；先复用现有实现，禁止投机抽象、未要求的新依赖/新文件、整文件重写、演讲式注释、对不可能状态的防御性校验和吞异常。交付前运行 `node scripts/check-minimal-diff.mjs --working` 并处理高严重度信号；不得为过门禁降低阈值、扩大 ignore 或删除检查。细则见 `docs/17-最小改动与反过度工程.md`。
+12. **可打断动效与操作反馈**：动画必须可被点击、键盘、滚动、拖拽或路由变化打断，不从起点重播、不排队、不阻塞输入；只动画 `transform` / `opacity`，必须响应 `prefers-reduced-motion`。异步操作要有取消、重试、回滚或明确错误出口；可逆操作优先 Undo，高风险操作才确认；浮层关闭、路由变化和行删除后焦点必须归还。细则见 `docs/18-人性化交互与操作Skills.md`。
 
 ## 3. RMDL 主库改动规则
 
@@ -53,6 +54,7 @@ Root 给每个 Worker 写清：目标、输入文件、固定选型与共享包�
 
 - 主库运行 `node scripts/check-repo.mjs`、已有 `node --test tests/rmdl-guard.test.mjs` 和 `node --test tests/rmdl-minimal.test.mjs`；组件变更另加真实 build/typecheck/component tests/visual（未配置就报告 NOT RUN）。
 - 每个交付前运行 `node scripts/check-minimal-diff.mjs --working`，报告实际信号；高严重度信号（整文件重写、投机抽象、新依赖）必须撤回或取得所有者豁免。
+- 涉及动效、异步操作或浮层的变更，按 `docs/18` 验证动画中途点击、Esc、切路由、快速输入、`prefers-reduced-motion` 和焦点归还；截图不能证明可打断性，未执行记 NOT RUN。
 - 修改标准接入脚本/Agent 接入模板时，另运行 `node --test tests/rmdl-bootstrap.test.mjs`，覆盖空目录初始化、omp/OpenCode/跳过、版本固定、更新与本地修改保护。
 - 业务库运行本项目实际存在的 `rmdl.mjs check`、install/typecheck/lint/test/build/visual；不能把静态守卫误认为完整视觉验证。
 - 输出：选型/版本、复用组件、修改范围、真正执行的 PASS/FAIL/NOT RUN、风险、回滚、仍需所有者批准的点。不得伪称测试通过或已发布。

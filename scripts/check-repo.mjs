@@ -13,6 +13,7 @@ const required = [
   '.omp/AGENTS.md', 'templates/project/.omp/AGENTS.md',
   'docs/16-产品版本与构建标识.md',
   'docs/17-最小改动与反过度工程.md',
+  'docs/18-人性化交互与操作Skills.md',
   'scripts/check-minimal-diff.mjs',
   'tests/rmdl-minimal.test.mjs',
   'scripts/bootstrap.mjs', 'rmdl.cmd', 'tests/rmdl-bootstrap.test.mjs',
@@ -41,14 +42,26 @@ if (pkg) {
 }
 for (const [file, needle] of [
   ['AGENTS.md', 'docs/17-最小改动与反过度工程.md'],
+  ['AGENTS.md', 'docs/18-人性化交互与操作Skills.md'],
+  ['RMDL.md', 'docs/18-人性化交互与操作Skills.md'],
   ['policy/session-baseline.md', 'check-minimal-diff.mjs'],
+  ['policy/session-baseline.md', 'docs/18-人性化交互与操作Skills.md'],
   ['templates/project/AGENTS.md', 'check-minimal-diff.mjs'],
+  ['templates/project/AGENTS.md', 'docs/18-人性化交互与操作Skills.md'],
   ['docs/17-最小改动与反过度工程.md', 'check-minimal-diff.mjs'],
+  ['docs/18-人性化交互与操作Skills.md', 'prefers-reduced-motion'],
 ]) {
   try {
-    if (!fs.readFileSync(path.join(root, file), 'utf8').includes(needle)) problems.push(`${file}: missing minimal-change policy reference (${needle})`);
+    if (!fs.readFileSync(path.join(root, file), 'utf8').includes(needle)) problems.push(`${file}: missing policy reference (${needle})`);
   } catch (e) { problems.push(`${file}: ${e.message}`); }
 }
+try {
+  const tokens = fs.readFileSync(path.join(root, 'packages/tokens/rmdl-colors.css'), 'utf8');
+  for (const token of ['--rmdl-motion-instant', '--rmdl-motion-fast', '--rmdl-motion-normal', '--rmdl-motion-slow', '--rmdl-ease-standard', '--rmdl-ease-enter', '--rmdl-ease-exit']) {
+    if (!tokens.includes(token)) problems.push(`packages/tokens/rmdl-colors.css: missing ${token}`);
+  }
+  if (!tokens.includes('prefers-reduced-motion')) problems.push('packages/tokens/rmdl-colors.css: missing prefers-reduced-motion fallback');
+} catch (e) { problems.push(`packages/tokens/rmdl-colors.css: ${e.message}`); }
 for (const [file, baseline] of [['opencode.json', 'policy/session-baseline.md'], ['templates/project/opencode.json', 'vendor/rmdl/policy/session-baseline.md']]) {
   try {
     const config = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));

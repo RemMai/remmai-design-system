@@ -6,7 +6,7 @@
 
 ## 从哪里开始
 
-> **完整顺序目录**：见 [00 文档目录与阅读顺序](docs/00-文档目录与阅读顺序.md)。`docs/01` 至 `docs/17` 全部存在，下方仅是按实际任务筛选的入口，不代表中间缺章。
+> **完整顺序目录**：见 [00 文档目录与阅读顺序](docs/00-文档目录与阅读顺序.md)。`docs/01` 至 `docs/18` 全部存在，下方仅是按实际任务筛选的入口，不代表中间缺章。
 
 1. **创建 GitHub 私有仓库并上传**：[09 GitHub 私有仓库初始化](docs/09-GitHub私有仓库初始化.md)
 2. **让 omp / OpenCode 读取相同规则**：[06 跨 Agent 统一接入](docs/06-跨Agent统一接入.md)
@@ -18,8 +18,9 @@
 8. **把任务交给 AI 落地**：[14 Agent 任务模板](docs/14-Agent任务模板.md)
 9. **.NET 11、产品 Version 与 Git 标号**：[16 产品版本与构建标识](docs/16-产品版本与构建标识.md)。前端展示优先级：Footer > Menu 底部 > Header 右侧 > 更新日志菜单页。OpenCode 跨会话加载见 [06](docs/06-跨Agent统一接入.md)。
 10. **防止 AI 生成垃圾代码**：[17 最小改动与反过度工程](docs/17-最小改动与反过度工程.md)。交付前运行 `npm run check:diff`，高严重度信号必须撤回或取得所有者豁免。
+11. **人性化交互与可打断动效**：[18 人性化交互与操作 Skills](docs/18-人性化交互与操作Skills.md)。涵盖取消、撤销、乐观更新、加载阈值、焦点归还与 reduced-motion 验收。
 
-## 完整文档目录（01–17，按编号）
+## 完整文档目录（01–18，按编号）
 
 | 编号 | 文档 | 重点 |
 |---|---|---|
@@ -40,6 +41,7 @@
 | 15 | [后端权限与Authentik双模标准](docs/15-后端权限与Authentik双模标准.md) | 自管RBAC与Authentik OAuth双模权限体系与对接契约 |
 | 16 | [产品版本与构建标识](docs/16-产品版本与构建标识.md) | .NET 11、VERSION + Git commit、前后端构建绑定与展示 |
 | 17 | [最小改动与反过度工程](docs/17-最小改动与反过度工程.md) | 只改要求范围、复用优先、垃圾代码禁止清单与 diff 门禁 |
+| 18 | [人性化交互与操作Skills](docs/18-人性化交互与操作Skills.md) | 可打断动效、取消/撤销/乐观更新、焦点归还与交互验收 |
 
 ## npm 全局安装（日常使用推荐）
 
@@ -91,6 +93,7 @@ git tag v0.4.1 && git push origin main --tags
 - `scripts/rmdl.mjs`：继承 v0.3 版本契约并增补当前规则的业务选型/静态门禁 CLI。业务项目使用 `init/approve/check/audit/version`；**不要在规范主仓库执行 `check`**。
 - `scripts/check-repo.mjs`：RMDL 主仓库自身校验；`.github/workflows/rmdl-repo.yml` 调用它。
 - `docs/17-最小改动与反过度工程.md`：最小改动红线、垃圾代码禁止清单与分级处置。
+- `docs/18-人性化交互与操作Skills.md`：可打断动效、取消/撤销/乐观更新、焦点归还与交互验收。
 - `scripts/check-minimal-diff.mjs`：零依赖 diff 检查器；`npm run check:diff` 报告过度工程信号，`--enforce` 才按阈值失败。
 - `templates/project/`：业务仓库接入示例，不会在主仓库作为 CI 执行。
 
